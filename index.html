@@ -379,6 +379,8 @@
   #splash.tapped .hint { opacity:0 !important; animation:none !important; transition:opacity .3s ease 0s; }
   #splash.in .hint { opacity:1; animation:splashNudge 1.3s ease-in-out 1.7s infinite; }
   @keyframes splashNudge { 0%,100% { transform:translateX(0); opacity:1; } 50% { transform:translateX(6px); opacity:.45; } }
+  /* the game (title, PLAY, store preview) stays hidden until the loading screen hands over ('loadingdone'): nothing of it can show next to the splash */
+  #app { visibility:hidden; } html.ready #app { visibility:visible; }
 </style>
 </head>
 <body>
@@ -401,6 +403,9 @@
     window.addEventListener('click', tap);
     window.addEventListener('touchend', tap, { passive: true });
     window.addEventListener('keydown', tap, { once: true });
+    function ready() { document.documentElement.classList.add('ready'); }
+    window.addEventListener('loadingdone', ready, { once: true });
+    setTimeout(ready, 30000);   // failsafe: if the loader never reports, show the game anyway
     try { document.fonts.load("1em Matcha").then(show, show); } catch (e) { show(); }
     setTimeout(show, 1500);
   })();
