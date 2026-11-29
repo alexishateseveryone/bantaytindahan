@@ -7,6 +7,9 @@ const FRUIT_COL = [0xe0463e, 0xff9f1c, 0x8bd450, 0xffd23f, 0x7b3fa0];
 import { makeCoffee } from './model/items/coffee.js';
 import { makeNoodle, makeCupNoodle } from './model/items/noodle.js';
 import { makeEggtray, makeEgg } from './model/items/eggtray.js';
+import { animBread } from './model/items/bread.js';
+import { animGlasses } from './model/items/glasses.js';
+import { animFan } from './model/items/fan.js';
 import { makeItem, makeShelf, setShelfGoods, makeCan, makeEnemy, makeCustomer, makeProjectile, makeFruit,
   makeGroundBomb, animGroundBomb, makeFire, animFire } from './model/index.js';
 
@@ -16,6 +19,8 @@ import { makeIceDrop, animIceDrop } from './model/iceDrop.js';
 import { makeBanana, makeBananaCrate, animBananaCrate } from './model/banana.js';
 import { makeBigBurger, animBigBurger, makeMiniBurger } from './model/burger.js';
 import { makeGoldApple, animGoldApple } from './model/goldApple.js';
+import { makeWaterBottles, animWaterBottles, makeBottle } from './model/waterBottles.js';
+import { makeChocoBar, animChocoBar } from './model/chocoBar.js';
 
 // Keep raw hex colors, no sRGB conversion: flat, predictable retro palette
 THREE.ColorManagement.enabled = false;
@@ -816,6 +821,8 @@ export class View {
     else if (type === 'bananas') obj = makeBananaCrate(this);
     else if (type === 'burger') { obj = makeBigBurger(this, { icon: true }); obj.scale.setScalar(0.4); }
     else if (type === 'goldapple') { obj = makeGoldApple(this, { icon: true }); obj.scale.setScalar(1.35); obj.userData.apple.position.y = 0.1; }
+    else if (type === 'waterbottles') { obj = makeWaterBottles(this, { icon: true }); obj.scale.setScalar(1.55); }
+    else if (type === 'chocobar') { obj = makeChocoBar(this, { icon: true }); obj.scale.setScalar(0.4); }
     else if (ITEMS[type] && ITEMS[type].kind === 'shelf') {   // steel shelf, fruit shelf, soda statue, fence
       obj = makeItem(this, { type, id: 1, dir: 'y', v: 0 });
       if (obj.userData.setGoods) obj.userData.setGoods(this, obj, ITEMS[type].cap);
@@ -824,11 +831,15 @@ export class View {
     if (type === 'fridge') obj.scale.setScalar(0.78);
     else if (type === 'water' || type === 'cereal') obj.scale.setScalar(0.62);
     else if (type === 'tissue') obj.scale.setScalar(0.78);
+    else if (type === 'glasses') obj.scale.setScalar(0.68);
+    else if (type === 'bread') obj.scale.setScalar(0.82);
+    else if (type === 'choco') obj.scale.setScalar(0.72);
+    else if (type === 'fan') obj.scale.setScalar(0.8);
     else if (type === 'steel') obj.scale.setScalar(0.5);
     else if (type === 'statue') obj.scale.setScalar(0.42);
     obj.position.set(0, 0, 0); scene.add(obj);
     const cam = new THREE.OrthographicCamera(-0.98, 0.98, 0.98, -0.98, 0.1, 20);
-    cam.position.set(2.4, 2.5, 3.0); cam.lookAt(0, type === 'mop' ? 0.35 : type === 'shakecola' || type === 'cigs' || type === 'icecubes' || type === 'bananas' || type === 'burger' || type === 'goldapple' ? 0.36 : type === 'cans' || type === 'gum' || type === 'atm' ? 0.65 : 0.5, 0);
+    cam.position.set(2.4, 2.5, 3.0); cam.lookAt(0, type === 'mop' ? 0.35 : type === 'shakecola' || type === 'cigs' || type === 'icecubes' || type === 'bananas' || type === 'burger' || type === 'goldapple' || type === 'waterbottles' || type === 'chocobar' ? 0.36 : type === 'cans' || type === 'gum' || type === 'atm' ? 0.65 : 0.5, 0);
     const prevClear = new THREE.Color(); this.renderer.getClearColor(prevClear); const prevA = this.renderer.getClearAlpha();
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.setRenderTarget(rt); this.renderer.clear(); this.renderer.render(scene, cam); this.renderer.setRenderTarget(null);
@@ -920,6 +931,16 @@ export class View {
       let landY = 0; if (mm && mm.group) landY = Math.min(1.8, Math.max(0, new THREE.Box3().setFromObject(mm.group).max.y));
       return makeBigBurger(this, { landY });
     }
+    if (s.type === 'waterbottles') return makeWaterBottles(this, { bottles: s.bottles });
+    if (s.type === 'chocobar') {   // every cell of the 3x3: a tall fence block on a free cell, a thin shield slab on top of an item
+      const g = this.game, cells = [];
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        const it = g.towerAt(s.x + i, s.y + j) || g.shelfAt(s.x + i, s.y + j), mm = it && it.type !== 'chocowall' && it.type !== 'burgerwall' && this.meshes.get(it.id);
+        let y = 0; if (mm && mm.group) y = Math.min(1.8, Math.max(0, new THREE.Box3().setFromObject(mm.group).max.y));
+        cells.push({ i, j, y, item: !!mm && y > 0 });
+      }
+      return makeChocoBar(this, { cells });
+    }
     if (s.type === 'icecubes') {   // lands on top of whatever stands on the cell
       const g = this.game, it = g.towerAt(s.x, s.y) || g.shelfAt(s.x, s.y), mm = it && this.meshes.get(it.id);
       let landY = 0; if (mm && mm.group) landY = Math.min(1.8, Math.max(0, new THREE.Box3().setFromObject(mm.group).max.y));
@@ -933,6 +954,8 @@ export class View {
     else if (s.type === 'bananas') animBananaCrate(m.group, s, time, this, ITEMS.bananas);
     else if (s.type === 'burger') animBigBurger(m.group, s, time, this, ITEMS.burger);
     else if (s.type === 'goldapple') animGoldApple(m.group, s, time);
+    else if (s.type === 'waterbottles') animWaterBottles(m.group, s, time, this, ITEMS.waterbottles);
+    else if (s.type === 'chocobar') animChocoBar(m.group, s, time, this, ITEMS.chocobar);
     else animShakenCola(m.group, s, time, this);
   }
   later(delay, fn) { (this.sched ||= []).push({ t: delay, fn }); }
@@ -1031,6 +1054,65 @@ export class View {
       });
     }
   }
+  // Water Bottles burst: every bottle pops in its own little splash, then a big wave of water sweeps the whole 5x5 and the fire goes out
+  waterBurstFx(d) {
+    const cx0 = Math.round(d.x), cy0 = Math.round(d.y), h = Math.floor(d.size / 2), inside = (x, y) => x >= 0 && y >= 0 && x < COLS && y < ROWS;
+    const WATER = [0x4fb4ff, 0x8fd8ff, 0xffffff, 0x2a7de1], PAL = [0x4fa8f0, 0x7cc8ff, 0x9fdcff];
+    const fl = new THREE.Mesh(this.sph, this.basic(0xdff6ff)); fl.position.set(wx(d.x), 0.5, wz(d.y)); fl.scale.setScalar(0.01); this.scene.add(fl);
+    this.fx.push({ flash: true, m: fl, r: d.size * 0.8, life: 0.3, t: 0 });
+    this.ringFx(d.x, d.y, d.size * 0.95, 0x8fd8ff); this.ringFx(d.x, d.y, d.size * 0.6, 0xffffff); this.ringFx(d.x, d.y, d.size * 0.3, 0x4fb4ff);
+    for (const b of d.bottles || []) {   // each bottle bursts where it lies: a little fountain + the bottle itself flying apart
+      this.later(0.03 + Math.random() * 0.1, () => {
+        this.burst(b.x, b.y, 0.15, 0x4fb4ff, 6, 2.4, 1.1); this.burst(b.x, b.y, 0.15, 0xffffff, 3, 2, 0.9); this.burst(b.x, b.y, 0.15, 0x2a7de1, 2, 1.8, 0.8);
+        for (let n = 0; n < 5; n++) this.trailDrop(wx(b.x), 0.1 + n * 0.16, wz(b.y), WATER, 3, 1.2);
+        const bt = makeBottle(this); bt.position.set(wx(b.x), 0.15, wz(b.y)); bt.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6); this.scene.add(bt);
+        const a = Math.random() * 6.28, sp = 1 + Math.random() * 1.6;
+        this.fx.push({ m: bt, vx: Math.cos(a) * sp, vy: 3 + Math.random() * 2, vz: Math.sin(a) * sp, life: 0.8 + Math.random() * 0.3, t: 0, s: 1, g: 9 });
+      });
+    }
+    for (let i = -h; i <= h; i++) for (let j = -h; j <= h; j++) {
+      const cx = cx0 + i, cy = cy0 + j, dist = Math.hypot(i, j); if (!inside(cx, cy)) continue;
+      this.later(0.04 + dist * 0.07, () => {   // the wave rolls outwards from the middle
+        this.cellStain(cx, cy, PAL[Math.abs(i * 3 + j * 5) % 3], d.time, 0.96, 0.05); this.cellStain(cx, cy, 0xe6f8ff, d.time * 0.45, 0.5, 0.056);
+        for (let k = 0; k < 3; k++) {   // bubbles in the puddle
+          const sz = 0.05 + Math.random() * 0.09, b = new THREE.Mesh(this.cyl, this.basic(k % 2 ? 0xffffff : 0xbfeaff)); b.scale.set(sz, 0.01, sz); b.castShadow = false;
+          b.position.set(wx(cx) + (Math.random() - 0.5) * 0.7, 0.058 + k * 0.001, wz(cy) + (Math.random() - 0.5) * 0.7); this.scene.add(b);
+          this.fx.push({ decal: true, m: b, sx: sz, sz, life: d.time * (0.4 + Math.random() * 0.5), t: 0 });
+        }
+        this.burst(cx, cy, 0.2, 0x8fd8ff, 4, 2.6, 1); this.burst(cx, cy, 0.3, 0xffffff, 2, 2, 0.8);
+        if ((i + j) % 2 === 0) for (let n = 0; n < 4; n++) this.trailDrop(wx(cx), 0.1 + n * 0.14, wz(cy), WATER, 3, 1.1);
+        this.puff(cx, cy, 0.1, 0xeaf8ff, 1.1, 0.8, 0.6);
+      });
+    }
+    if (d.out) for (let i = 0; i < 6; i++) this.puff(d.x + (Math.random() - 0.5) * d.size * 0.8, d.y + (Math.random() - 0.5) * d.size * 0.8, 0.3, 0xdfe6ee, 1.7, 0.9, 0.9);   // steam where the fire was
+    this.shake = Math.max(this.shake || 0, 0.3);
+  }
+  // Chocolate Bar lands: thud, cocoa dust and chocolate chunks
+  chocoLandFx(d) {
+    const cx0 = Math.round(d.x), cy0 = Math.round(d.y), h = Math.floor(d.size / 2) + 1, inside = (x, y) => x >= 0 && y >= 0 && x < COLS && y < ROWS;
+    this.ringFx(d.x, d.y, d.size * 0.85, 0xc98a5a); this.ringFx(d.x, d.y, d.size * 0.5, 0xffe0b0);
+    this.burst(d.x, d.y, 0.3, 0x6b3a22, 14, 3.4, 1.3); this.burst(d.x, d.y, 0.3, 0x8a5030, 8, 3, 1.1); this.burst(d.x, d.y, 0.3, 0xffc83a, 4, 2.6, 0.9);
+    for (let i = 0; i < 4; i++) this.puff(d.x, d.y, 0.2, 0xb98a62, 1.4, 0.5, 0.6);
+    for (let i = -h; i <= h; i++) for (let j = -h; j <= h; j++) {
+      const cx = cx0 + i, cy = cy0 + j, dist = Math.hypot(i, j); if (!inside(cx, cy) || dist > h + 0.3) continue;
+      this.later(dist * 0.05, () => { this.cellStain(cx, cy, (i + j) % 2 ? 0x4a2412 : 0x6b3a22, 2.6, 0.5 + 0.3 * Math.random(), 0.052); this.burst(cx, cy, 0.15, 0x6b3a22, 2, 1.6, 0.8); });
+    }
+    this.shake = Math.max(this.shake || 0, 0.35);
+  }
+  // the bar is up: it cracks apart into chunks
+  chocoBreakFx(d) {
+    const h = Math.floor(d.size / 2), cx0 = Math.round(d.x), cy0 = Math.round(d.y);
+    this.flashFx(d.x, d.y, d.size * 0.7, 0.6);
+    for (let i = -h; i <= h; i++) for (let j = -h; j <= h; j++) {
+      const cx = cx0 + i, cy = cy0 + j; if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) continue;
+      this.later(Math.hypot(i, j) * 0.04, () => {
+        for (const [c, n] of [[0x6b3a22, 4], [0x8a5030, 3], [0x4a2412, 3]]) this.burst(cx, cy, 0.5, c, n, 3, 1.3);
+        this.puff(cx, cy, 0.3, 0xb98a62, 1.1, 0.7, 0.7);
+      });
+    }
+    this.burst(d.x, d.y, 0.9, 0xd8d8e4, 5, 3, 1);   // foil flakes
+    this.shake = Math.max(this.shake || 0, 0.2);
+  }
   // Ice Cube Drop snaps: a 3x3 of frost tiles, crystals shoot up tile by tile from the middle, then everything shatters and fades out
   iceSnapFx(d) {
     const cx0 = Math.round(d.x), cy0 = Math.round(d.y), h = Math.floor(d.size / 2);
@@ -1100,22 +1182,25 @@ export class View {
     this.cursor.material.color.set(valid ? 0x5fe3a1 : 0xff5a5f);
   }
   // grid cells (grid coords) whose centre is within r of cell (cx, cy), clipped to the room
-  gridCells(cx, cy, r) {
+  gridCells(cx, cy, r, shape) {   // shape: undefined = round, 'cross' = its own row + column only (Chocolate Shelf), 'square' = a square (Electric Fan: r 2 = 5x5)
     const out = [], rc = Math.ceil(r);
     for (let i = -rc; i <= rc; i++) for (let j = -rc; j <= rc; j++) {
       const x = Math.round(cx) + i, y = Math.round(cy) + j;
-      if (x < 0 || y < 0 || x >= COLS || y >= ROWS || Math.hypot(i, j) > r + 0.01) continue;
+      if (x < 0 || y < 0 || x >= COLS || y >= ROWS) continue;
+      if (shape === 'cross') { if ((i && j) || Math.max(Math.abs(i), Math.abs(j)) > Math.floor(r + 0.25)) continue; }
+      else if (shape === 'square') { if (Math.max(Math.abs(i), Math.abs(j)) > Math.floor(r + 0.01)) continue; }
+      else if (Math.hypot(i, j) > r + 0.01) continue;
       out.push([x, y]);
     }
     return out;
   }
-  setRange(c, r) {
+  setRange(c, r, shape) {
     if (!c || !r) { this.rangeGrid.visible = false; return; }
-    const key = c.x + ',' + c.y + ',' + r.toFixed(2);
+    const key = c.x + ',' + c.y + ',' + r.toFixed(2) + (shape || '');
     if (key !== this.rangeKey) {
       this.rangeKey = key;
       while (this.rangeGrid.children.length) this.rangeGrid.remove(this.rangeGrid.children[0]);
-      const cells = this.gridCells(c.x, c.y, r), has = new Set(cells.map(([x, y]) => x + ',' + y));
+      const cells = this.gridCells(c.x, c.y, r, shape), has = new Set(cells.map(([x, y]) => x + ',' + y));
       for (const [x, y] of cells) {
         const edge = ![[1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dy]) => has.has((x + dx) + ',' + (y + dy)));
         const m = new THREE.Mesh(this.box, edge ? this.gridEdgeMat : this.gridMat);
@@ -1140,6 +1225,26 @@ export class View {
       }
     }
     this.boxGrid.visible = true;
+  }
+  // ---------- Chocolate Shelf spikes: a cluster of 3-sided Toblerone peaks that pops out of the floor, holds, then sinks back ----------
+  makeSpike(s) {
+    const g = new THREE.Group(), cone = (this.cone3 ||= new THREE.ConeGeometry(1, 1, 3)), cols = [0x5a3220, 0x6f3f27, 0x4a2816];
+    g.userData.peaks = [];
+    [[0, 0, 0.27, 0.95], [-0.22, 0.15, 0.17, 0.6], [0.21, -0.13, 0.19, 0.72], [0.1, 0.27, 0.12, 0.42]].forEach(([x, z, r, h], i) => {
+      const p = new THREE.Group(); p.position.set(x, 0, z); p.rotation.y = i * 0.9 + (s.id % 5) * 0.4; g.add(p);
+      this.part(p, cone, 0xe0b050, r * 1.15, 0.05, r * 1.15, 0, 0.025, 0, false);   // gold wrapper base
+      this.part(p, cone, cols[i % 3], r, h, r, 0, h / 2, 0);                         // the chocolate peak
+      this.part(p, cone, 0xc98a5a, r * 0.42, h * 0.38, r * 0.42, 0, h * 0.81, 0, false);   // milk-chocolate tip
+      g.userData.peaks.push(p);
+    });
+    return g;
+  }
+  animSpike(s, m) {
+    const g = m.group; g.position.set(wx(s.x), 0, wz(s.y)); g.visible = !!s.up;
+    if (!s.up) return;
+    const t = s.age, rise = 0.16, out = 0.22;
+    const k = t < rise ? t / rise : t > s.max - out ? Math.max(0, (s.max - t) / out) : 1, over = t < rise ? 1 + Math.sin((t / rise) * Math.PI) * 0.22 : 1;
+    g.userData.peaks.forEach((p, i) => p.scale.set(1, Math.max(0.001, Math.min(1, k * (1.15 - i * 0.08)) * over), 1));
   }
   // landing warning for lobbed shots: the grid cells the blast will cover (group.material is the shared material, so pulsing / disposing works like a mesh)
   makeGridMark(tx, ty, r, color) {
@@ -1267,6 +1372,42 @@ export class View {
     this.burst(sh.x, sh.y, 0.5, metal ? 0xd9dee8 : 0xe9ddc0, 14, 3, 1.6);
     this.ringFx(sh.x, sh.y, big ? 2.4 : 1.4, metal ? 0xd9dee8 : 0xe9ddc0);
     this.shake = Math.max(this.shake, big ? 0.45 : 0.3);
+  }
+  // additive (glowing) material, cached per colour
+  addMat(color) {
+    this.adds = this.adds || new Map();
+    let m = this.adds.get(color);
+    if (!m) { m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }); this.adds.set(color, m); }
+    return m;
+  }
+  // a glowing speck that flies in a straight line from (x,h,y) to (tx,th,ty) in `life` seconds, shrinking as it goes (game coords, h = height)
+  glowBit(x, h, y, tx, th, ty, life, size, color) {
+    const m = new THREE.Mesh(this.box, this.addMat(color)); m.castShadow = false; m.scale.setScalar(size);
+    m.position.set(wx(x), h, wz(y)); this.scene.add(m);
+    this.fx.push({ m, vx: (wx(tx) - wx(x)) / life, vy: (th - h) / life, vz: (wz(ty) - wz(y)) / life, life, t: 0, s: size, g: 0 });
+  }
+  // the eyeglasses laser: a hot white core, a cyan glow and a magenta halo along the whole line, sparks all down it, a blast on every burglar it pierces
+  glassBeamFx(d) {
+    const H0 = 1.4, H1 = 0.7, L = d.len, dir = new THREE.Vector3(d.ux, -(H0 - H1) / L, d.uy).normalize();
+    const grp = new THREE.Group(); grp.position.set(wx(d.x), H0, wz(d.y)); grp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+    const mats = [], layers = [[0.09, 0xffffff, 1], [0.24, 0x7dfcff, 0.75], [0.52, 0xff4fd8, 0.3]];
+    for (const [w, col, op] of layers) {
+      const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false });
+      const b = new THREE.Mesh(this.box, mat); b.castShadow = false; b.userData.w0 = w; b.userData.op = op; b.scale.set(w, w, L); b.position.z = L / 2; grp.add(b); mats.push(mat);
+    }
+    this.scene.add(grp); this.fx.push({ beam: true, m: grp, mats, life: 0.5, t: 0 });
+    this.ringFx(d.x, d.y, 1.1, 0x7dfcff); this.flashFx(d.x, d.y, 1.1, 0.4);
+    this.shake = Math.max(this.shake || 0, 0.25);
+    const cols = [0x7dfcff, 0xffffff, 0xff7ae6, 0x7dfcff];
+    for (let i = 0; i < 46; i++) {   // particles drifting off the beam
+      const a = Math.random(), x = d.x + d.ux * L * a, y = d.y + d.uy * L * a, h = H0 - (H0 - H1) * a, sp = 0.5 + Math.random() * 0.9;
+      this.glowBit(x, h, y, x + (Math.random() - 0.5) * sp * 1.4, h + (Math.random() - 0.3) * sp, y + (Math.random() - 0.5) * sp * 1.4, 0.35 + Math.random() * 0.5, 0.05 + Math.random() * 0.07, cols[i % 4]);
+    }
+    for (const h of d.hits) {
+      this.burst(h.x, h.y, 0.7, 0x7dfcff, 8, 3, 1.1); this.burst(h.x, h.y, 0.7, 0xffffff, 5, 2.4, 0.9);
+      this.flashFx(h.x, h.y, 0.9, 0.3); this.ringFx(h.x, h.y, 0.9, 0xff7ae6);
+      for (let i = 0; i < 10; i++) this.glowBit(h.x, 0.7, h.y, h.x + (Math.random() - 0.5) * 2, 0.4 + Math.random() * 1.6, h.y + (Math.random() - 0.5) * 2, 0.4 + Math.random() * 0.3, 0.07, i % 2 ? 0x7dfcff : 0xff7ae6);
+    }
   }
   ringFx(x, y, r, color) {
     const m = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 32), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, side: THREE.DoubleSide }));
@@ -1477,6 +1618,14 @@ export class View {
       this.shake = Math.max(this.shake || 0, 0.2);
     }
     else if (type === 'iceSnap') this.iceSnapFx(d);
+    else if (type === 'waterLand') {                                                      // the pack hits the floor and bursts open: bottles go flying
+      this.ringFx(d.x, d.y, 1.4, 0x8fd8ff); this.burst(d.x, d.y, 0.3, 0xbfeaff, 10, 3.2, 1.2); this.burst(d.x, d.y, 0.3, 0xffffff, 6, 2.6, 1);
+      for (let i = 0; i < 3; i++) this.puff(d.x, d.y, 0.2, 0xeaf8ff, 1.2, 0.5, 0.6);
+      this.shake = Math.max(this.shake || 0, 0.2);
+    }
+    else if (type === 'waterBurst') this.waterBurstFx(d);
+    else if (type === 'chocoLand') this.chocoLandFx(d);
+    else if (type === 'chocoBreak') this.chocoBreakFx(d);
     else if (type === 'burgerLand') this.burgerLandFx(d);
     else if (type === 'burgerPop') {                                                      // the giant burger pops: buns, patty, lettuce and sauce fly, then the 4 tiny ones shoot out
       this.flashFx(d.x, d.y, d.size * 0.9, 0.7); this.ringFx(d.x, d.y, d.size * 0.9, 0xffb347); this.ringFx(d.x, d.y, d.size * 0.5, 0xffffff);
@@ -1514,6 +1663,18 @@ export class View {
       for (let i = 0; i < 16; i++) this.burst(x + (Math.random() * 2 - 1) * H, y + (Math.random() * 2 - 1) * H, 0.35, [0x4a2616, 0x6b3a22, 0xc98a5a][i % 3], 4, 1.8, 1);
       this.burst(x, y, 0.6, 0xffffff, 4, 1.4, 0.8);
     }
+    else if (type === 'breadOn') { const t = d.tower; this.ringFx(t.x, t.y, 1.6, 0xe6a64c); this.burst(t.x, t.y, 0.9, 0xf7dca0, 8, 2.2, 1); this.burst(t.x, t.y, 0.9, 0xe6a64c, 6, 1.8, 1); }
+    else if (type === 'breadHit') { this.burst(d.x, d.y, 0.6, 0xf7dca0, 5, 2.2, 0.9); this.burst(d.x, d.y, 0.6, 0xc9822e, 3, 1.6, 0.8); }
+    else if (type === 'spikeUp') { const s = d.spike; this.burst(s.x, s.y, 0.15, 0x8a5230, 4, 1.4, 0.8); this.burst(s.x, s.y, 0.25, 0xe0b050, 1, 1.0, 0.6); }
+    else if (type === 'spikeHit') this.burst(d.x, d.y, 0.5, 0xc98a5a, 5, 2, 1);
+    else if (type === 'fanBlow') {   // wind streaks fly from the fans to the machine they just blew on
+      const f = d.fan, t = d.tower;
+      for (let i = 1; i <= 4; i++) { const k = i / 5; this.burst(f.x + (t.x - f.x) * k, f.y + (t.y - f.y) * k, 0.8 + Math.sin(k * 3) * 0.15, i % 2 ? 0xdff6ff : 0xffffff, 2, 0.7, 0.8); }
+      this.ringFx(t.x, t.y, 0.9, 0x9fd8ee);
+    }
+    else if (type === 'glassCharge') { const t = d.tower; this.ringFx(t.x, t.y, 1.2, 0x7dfcff); }
+    else if (type === 'glassReady') { const t = d.tower; this.burst(t.x, t.y, 1.4, 0x7dfcff, 3, 1.2, 0.7); }
+    else if (type === 'glassBeam') { const o = this.meshes.get(d.tower.id); if (o) { o.fl = 0.2; o.kick = 0.25; } this.glassBeamFx(d); }
     else if (type === 'pulse') { this.ringFx(d.tower.x, d.tower.y, d.r, 0xffee58); const o = this.meshes.get(d.tower.id); if (o) o.flash = 0.25; }
     else if (type === 'slip') this.burst(d.enemy.x, d.enemy.y, 0.2, 0x8fd3ff, 8, 2);
     else if (type === 'leak') { this.shake = 0.35; this.burst(d.enemy.x, d.enemy.y, 0.6, 0x5fe3a1, 10, 3); }
@@ -1761,6 +1922,7 @@ export class View {
       }
     };
     sync(g.towers, t => this.at(t.type === 'coffee' ? makeCoffee(this, t) : t.type === 'noodle' ? makeNoodle(this, t) : t.type === 'eggtray' ? makeEggtray(this, t) : makeItem(this, t), t), (t, m) => this.updTower(t, m, dt));
+    sync(g.spikes || [], s => this.makeSpike(s), (s, m) => this.animSpike(s, m));   // Chocolate Shelf spikes
     sync(g.eggs || [], e => makeEgg(this, 1.1), (e, m) => {                      // rolling eggs: tumble along the floor, wobble when they stop; blink before they fizzle
       m.group.position.set(wx(e.x), 0.15, wz(e.y));
       m.group.rotation.y = Math.atan2(-e.dy, e.dx);
@@ -1783,7 +1945,7 @@ export class View {
       m.group.scale.setScalar(1 + (left < 0.4 ? (0.4 - left) * 0.9 : 0));
       if (f.age < f.land) m.group.rotation.z += dt * 12;
     });
-    sync(g.shelves, sh => { if (sh.type === 'burgerwall') { const w = new THREE.Group(); w.userData = { body: new THREE.Group(), stock: 0 }; return this.at(w, sh); } return this.at(makeItem(this, sh), sh); }, (sh, m) => {
+    sync(g.shelves, sh => { if (sh.type === 'burgerwall' || sh.type === 'chocowall') { const w = new THREE.Group(); w.userData = { body: new THREE.Group(), stock: 0 }; return this.at(w, sh); } return this.at(makeItem(this, sh), sh); }, (sh, m) => {
       const u = m.group.userData;
       if (u.stock !== sh.units) (u.setGoods || setShelfGoods)(this, m.group, sh.units);
       if (u.setLinks) {   // security fence: reach rails towards the fence pieces next to it
@@ -1944,6 +2106,10 @@ export class View {
     for (let i = this.fx.length - 1; i >= 0; i--) {
       const f = this.fx[i]; f.t += dt;
       if (f.ring) { const k = f.t / f.life; f.m.scale.setScalar(f.r * (0.3 + k * 0.7)); f.m.material.opacity = 0.8 * (1 - k); }
+      else if (f.beam) {   // laser: thins out and fades, flickering while it lasts
+        const k = Math.min(1, f.t / f.life), w = Math.max(0.02, (1 - k * k) * (1 + 0.18 * Math.sin(f.t * 90)));
+        f.m.children.forEach((b, i) => { b.scale.x = b.scale.y = b.userData.w0 * w; f.mats[i].opacity = b.userData.op * (1 - k * k); });
+      }
       else if (f.warn) { const k = f.t / f.life; f.mat.opacity = 0.2 + 0.35 * (Math.floor(f.t * (6 + 14 * k)) % 2) + 0.2 * k; }
       else if (f.decal) { const k = Math.max(0.01, Math.min(1, (f.life - f.t) / (f.life * 0.4))); f.m.scale.set(f.sx * k, 0.01, f.sz * k); }
       else if (f.iceCube) {
@@ -1991,7 +2157,7 @@ export class View {
         } else if (f.grow) { const k = f.t / f.life; f.m.scale.setScalar(Math.max(0.01, f.s * (0.5 + 1.4 * k) * (1 - k * k))); }   // smoke: swells, then thins out
         else f.m.scale.setScalar(f.s * (1 - f.t / f.life));
       }
-      if (f.t >= f.life) { this.scene.remove(f.m); if (f.ring) { f.m.geometry.dispose(); f.m.material.dispose(); } if (f.warn) f.mat.dispose(); this.fx.splice(i, 1); }
+      if (f.t >= f.life) { this.scene.remove(f.m); if (f.ring) { f.m.geometry.dispose(); f.m.material.dispose(); } if (f.warn) f.mat.dispose(); if (f.beam) for (const mm of f.mats) mm.dispose(); this.fx.splice(i, 1); }
     }
     this.windTick(dt, time);
     this.gridMat.opacity = 0.24 + 0.08 * Math.sin(time * 5); this.gridEdgeMat.opacity = 0.5 + 0.15 * Math.sin(time * 5);
@@ -2143,6 +2309,9 @@ export class View {
       m.flash = Math.max(0, (m.flash || 0) - dt);
       grp.userData.win.material.color.set(m.flash > 0 ? (t.type === 'coffee' ? 0xc98a5a : t.type === 'noodle' || t.type === 'eggtray' ? 0xffd23f : 0xffee58) : 0x1e2230);
     }
+    if (t.type === 'bread') animBread(this, grp, t, m, performance.now() / 1000, dt);
+    else if (t.type === 'glasses') animGlasses(this, grp, t, m, performance.now() / 1000, dt);
+    else if (t.type === 'fan') animFan(this, grp, t, m, performance.now() / 1000, dt);
   }
 
   updCustomer(c, m, time, dt) {

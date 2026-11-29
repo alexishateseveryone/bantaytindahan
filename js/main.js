@@ -158,11 +158,18 @@ const sfx = {
     else if (k === 'atm') { for (let i = 0; i < 4; i++) { tone(1050 + (i % 2) * 120, 0.03, 'square', 0.025, 0, i * 0.045); noise(0.025, 0.02, { f: 3200, q: 3, delay: i * 0.045 }); } tone(1760, 0.12, 'sine', 0.025, 0, 0.19, true); }   // printer brrt + ding
     else if (k === 'coffee') { noise(0.3, 0.06, { f: 2600, q: 0.7, type: 'highpass', slide: -1400 }); tone(180, 0.25, 'sawtooth', 0.03, -60); tone(880, 0.1, 'sine', 0.03, 0, 0.22, true); }   // psssh + ding
     else if (k === 'noodle') { tone(210, 0.12, 'sine', 0.08, -90); noise(0.1, 0.04, { f: 1500, q: 1 }); tone(640, 0.06, 'triangle', 0.03, 200, 0.05); }   // thwoop
+    else if (k === 'bread') { noise(0.28, 0.05, { f: 700, q: 0.6, slide: 900 }); tone(140, 0.2, 'sine', 0.07, 120); tone(330, 0.1, 'triangle', 0.03, 200, 0.12); }   // fwump, the loaves rise
+    else if (k === 'breadhit') { tone(120, 0.08, 'sine', 0.07, -50); noise(0.05, 0.035, { f: 900, q: 1 }); }                                                          // soft bonk
+    else if (k === 'glasscharge') { tone(300, 1.9, 'sawtooth', 0.02, 1500); tone(600, 1.9, 'sine', 0.018, 2400, 0.05, true); }                                         // rising whine
+    else if (k === 'glasses') { tone(1800, 0.45, 'sawtooth', 0.07, -1500); tone(900, 0.5, 'square', 0.04, -700, 0.02); noise(0.4, 0.06, { f: 5000, q: 0.5, type: 'highpass', slide: -3500 }); tone(70, 0.35, 'sine', 0.1, -30); }   // pew
     else if (k === 'eggtray') { for (let i = 0; i < 4; i++) tone(240 + i * 40, 0.06, 'triangle', 0.04, 120, i * 0.06); noise(0.18, 0.03, { f: 1800, q: 1, slide: -600 }); }   // clack-clack-clack
     else if (k === 'water') { for (let i = 0; i < 3; i++) { tone(420 + i * 60, 0.12, 'sine', 0.05, 380, i * 0.3); noise(0.1, 0.03, { f: 1400, q: 1.2, delay: i * 0.3 }); } }   // glug-glug-glug
     else if (k === 'donut') { tone(300, 0.09, 'triangle', 0.06, 260); tone(300, 0.09, 'triangle', 0.06, 260, 0.3); noise(0.05, 0.03, { f: 1500 }); }                          // fwip fwip
     else if (k === 'cereal') { noise(0.14, 0.06, { f: 700, q: 0.8 }); tone(180, 0.14, 'triangle', 0.07, -90); tone(90, 0.1, 'sine', 0.06, -40, 0.12); }                       // rattle + thunk
     else if (k === 'tissue') { noise(0.2, 0.05, { f: 3000, q: 0.5, type: 'highpass', slide: 1500 }); tone(700, 0.1, 'sine', 0.02, 400); }                                       // fwoosh
+    else if (k === 'choco') { tone(95, 0.2, 'sine', 0.08, -30); noise(0.1, 0.04, { f: 600, q: 1 }); }                                                        // low rumble as the lane cracks
+    else if (k === 'chocospike') { tone(520, 0.05, 'square', 0.03, -260); noise(0.05, 0.035, { f: 2200, q: 1.5 }); }                                   // crunch, one per tile
+    else if (k === 'fan') { noise(0.35, 0.05, { f: 1800, q: 0.5, type: 'highpass', slide: 1200 }); tone(240, 0.3, 'sine', 0.025, 160); }               // whoosh
     else tone(330, 0.05, 'square', 0.025, -200);
   },
   gumHit: () => { if (gate('gumHit', 50)) { tone(900, 0.06, 'sine', 0.035, -350); tone(1350, 0.05, 'triangle', 0.02, -300, 0.04); } },
@@ -175,6 +182,10 @@ const sfx = {
   bananaBoom: () => { if (gate('bananaBoom', 45)) { noise(0.1, 0.06, { f: 1800, q: 0.7 }); tone(260, 0.1, 'triangle', 0.05, -120); tone(700, 0.08, 'sine', 0.03, 200, 0.03); } },   // splat
   burgerLand: () => { noise(0.22, 0.1, { f: 500, q: 0.8 }); tone(70, 0.28, 'sine', 0.12, -30); tone(180, 0.14, 'triangle', 0.05, -100, 0.02); noise(0.12, 0.05, { f: 2200, q: 0.7, delay: 0.04 }); },   // heavy squishy THUD
   burgerPop: () => { noise(0.3, 0.1, { f: 1400, q: 0.6, slide: -900 }); tone(110, 0.25, 'square', 0.07, 200); tone(330, 0.16, 'triangle', 0.06, 420, 0.04); tone(660, 0.12, 'sine', 0.04, 300, 0.1); },   // pop + sauce
+  waterLand: () => { tone(95, 0.22, 'sine', 0.1, -40); noise(0.2, 0.07, { f: 900, q: 0.8, type: 'lowpass' }); for (let i = 0; i < 9; i++) { tone(1500 + Math.random() * 1400, 0.04, 'triangle', 0.03, -500, 0.05 + i * 0.07); noise(0.03, 0.025, { f: 3800, q: 2, delay: 0.05 + i * 0.07 }); } },   // thud, then plastic bottles clacking across the floor
+  waterBurst: () => { noise(0.6, 0.14, { f: 4200, q: 0.5, type: 'highpass', slide: -3000 }); noise(0.5, 0.1, { f: 900, q: 0.7, type: 'lowpass', slide: -500, delay: 0.02 }); tone(120, 0.45, 'sine', 0.12, -60); arp([523, 698, 880, 1175, 1568], 0.045, 0.2, 'sine', 0.03); for (let i = 0; i < 5; i++) tone(420 + i * 90, 0.1, 'sine', 0.04, 380, 0.1 + i * 0.07); },   // SPLOOSH
+  chocoLand: () => { tone(58, 0.4, 'sine', 0.17, -26); tone(110, 0.2, 'square', 0.08, -60, 0.01); noise(0.22, 0.1, { f: 500, q: 0.8, type: 'lowpass' }); noise(0.05, 0.07, { f: 2600, q: 2, delay: 0.04 }); tone(880, 0.12, 'triangle', 0.03, 300, 0.12, true); },   // heavy thud + snap
+  chocoBreak: () => { for (let i = 0; i < 5; i++) { noise(0.05, 0.08, { f: 1800 + i * 300, q: 2, delay: i * 0.05 }); tone(300 + i * 70, 0.05, 'square', 0.04, -150, i * 0.05); } noise(0.3, 0.06, { f: 700, q: 0.7, type: 'lowpass', delay: 0.1 }); },   // crunch crunch crunch
   miniHit: () => { if (gate('miniHit', 50)) { noise(0.06, 0.04, { f: 1600, q: 1 }); tone(420, 0.06, 'triangle', 0.04, -150); } },
   miniPop: () => { if (gate('miniPop', 45)) { noise(0.1, 0.06, { f: 1100, q: 0.8 }); tone(240, 0.1, 'square', 0.04, -120); tone(780, 0.08, 'sine', 0.03, 200, 0.03); } },
   goldBlast: () => { noise(0.4, 0.11, { f: 3200, q: 0.7, type: 'highpass', slide: -1800 }); tone(130, 0.3, 'sine', 0.09, -70); arp([1319, 1568, 1976, 2637, 3136], 0.045, 0.25, 'sine', 0.035); tone(520, 0.2, 'triangle', 0.04, -300, 0.02); },   // gold BOOM + chime
@@ -407,11 +418,35 @@ niCss.textContent = `
 #newItem .np{width:100%;display:flex;justify-content:space-between;align-items:baseline;font:600 15px/1 var(--cf);letter-spacing:.6px;text-transform:uppercase;color:#5b534a}
 #newItem .np b{font:700 20px/1 var(--cf);color:#1e8a52}
 #newItem button{margin-top:4px;min-width:150px;font:600 17px/1 var(--cf);letter-spacing:.6px;text-transform:uppercase;padding:13px 20px 11px;border:0;border-radius:0;color:#fffdf4;background:#d4452a;cursor:pointer;-webkit-tap-highlight-color:transparent;--u:3px;box-shadow:inset 0 -4px 0 rgba(0,0,0,.28);clip-path:polygon(0 calc(var(--u)*2),var(--u) calc(var(--u)*2),var(--u) var(--u),calc(var(--u)*2) var(--u),calc(var(--u)*2) 0,calc(100% - var(--u)*2) 0,calc(100% - var(--u)*2) var(--u),calc(100% - var(--u)) var(--u),calc(100% - var(--u)) calc(var(--u)*2),100% calc(var(--u)*2),100% calc(100% - var(--u)*2),calc(100% - var(--u)) calc(100% - var(--u)*2),calc(100% - var(--u)) calc(100% - var(--u)),calc(100% - var(--u)*2) calc(100% - var(--u)),calc(100% - var(--u)*2) 100%,calc(var(--u)*2) 100%,calc(var(--u)*2) calc(100% - var(--u)),var(--u) calc(100% - var(--u)),var(--u) calc(100% - var(--u)*2),0 calc(100% - var(--u)*2))}
-#newItem button:active{transform:translateY(2px);box-shadow:inset 0 -2px 0 rgba(0,0,0,.28)}`;
+#newItem button:active{transform:translateY(2px);box-shadow:inset 0 -2px 0 rgba(0,0,0,.28)}
+/* small screens: the whole receipt is scaled down (JS sets --ns) so it never runs off the screen */
+#newItem .nfit{transform:scale(var(--ns,1));transform-origin:50% 50%;flex:none}
+@media (max-height:640px){
+  #newItem .nc{padding:16px 18px 18px;gap:7px}
+  #newItem .pic{width:84px;height:84px}
+  #newItem .nt{font-size:19px} #newItem .nn{font-size:21px} #newItem .nd{font-size:14px}
+}
+@media (max-height:460px){
+  #newItem .nc{padding:12px 16px 14px;gap:5px}
+  #newItem .pic{width:60px;height:60px}
+  #newItem .nt{font-size:17px} #newItem .nn{font-size:18px} #newItem .nd{font-size:13px;line-height:1.1}
+  #newItem button{padding:10px 18px 8px}
+}`;
 document.head.appendChild(niCss);
+// scale the receipt so it always fits the visible screen (phones in landscape, small tablets, browser bars...)
+function fitNewItem() {
+  const fit = newItemEl.querySelector('.nfit'); if (!fit || !newItemEl.classList.contains('on')) return;
+  fit.style.setProperty('--ns', 1);
+  const vv = window.visualViewport, vh = vv ? vv.height : innerHeight, vw = vv ? vv.width : innerWidth;
+  const h = fit.offsetHeight + 12 + 8, w = fit.offsetWidth + 8;   // + torn bottom edge and the hard shadow
+  const s = Math.max(0.4, Math.min(1, (vh - 20) / h, (vw - 20) / w));
+  fit.style.setProperty('--ns', s.toFixed(3));
+}
 const newItemEl = document.createElement('div'); newItemEl.id = 'newItem';
-newItemEl.innerHTML = '<div class="nw"><div class="nc"><div class="nt">NEW ITEM!</div><div class="ns" id="niSub"></div><hr><div class="pic"><img class="ni" alt=""></div><div class="nn"></div><div class="nd"></div><hr><div class="np"><span>Build price</span><b></b></div><button type="button">GOT IT!</button></div></div>';
+newItemEl.innerHTML = '<div class="nfit"><div class="nw"><div class="nc"><div class="nt">NEW ITEM!</div><div class="ns" id="niSub"></div><hr><div class="pic"><img class="ni" alt=""></div><div class="nn"></div><div class="nd"></div><hr><div class="np"><span>Build price</span><b></b></div><button type="button">GOT IT!</button></div></div></div>';
 document.body.appendChild(newItemEl);
+window.addEventListener('resize', fitNewItem);
+if (window.visualViewport) window.visualViewport.addEventListener('resize', fitNewItem);
 let newItemThen = null;
 newItemEl.querySelector('button').onclick = () => { newItemEl.classList.remove('on'); const f = newItemThen; newItemThen = null; if (f) f(); drainNewItems(); };   // GOT IT! -> then the tarot cards come up
 // skill items unlocked by a goal: their NEW ITEM card waits here if another card is already open
@@ -425,6 +460,7 @@ function fillNewItem(id, sub) {
   q('.np span').textContent = SKILLS.includes(id) ? 'Use price' : 'Build price';
   q('.np b').textContent = peso(game.costOf(id));   // the BUILD price, not the unlock price
   newItemEl.classList.add('on');
+  fitNewItem(); requestAnimationFrame(fitNewItem); setTimeout(fitNewItem, 250);   // again once the image / fonts have settled
 }
 function showSkillUnlock(id) {
   if (!game || game.sandbox || !ITEMS[id]) return;
@@ -519,6 +555,10 @@ function onEvent(type, d) {
     case 'miniHit': sfx.miniHit(); break;
     case 'miniPop': sfx.miniPop(); break;
     case 'goldBlast': sfx.goldBlast(); break;
+    case 'waterLand': sfx.waterLand(); break;
+    case 'waterBurst': sfx.waterBurst(); if (d.out) floatText(d.x, d.y, '🔥 Fire out!', 'good', 2.4); break;
+    case 'chocoLand': sfx.chocoLand(); break;
+    case 'chocoBreak': sfx.chocoBreak(); break;
     case 'fruitScatter': sfx.fruitScatter(); break;
     case 'fruitBoom': sfx.fruitBoom(); break;
     case 'repair': sfx.repair(); break;
@@ -568,6 +608,12 @@ function onEvent(type, d) {
     case 'noodleLand': sfx.wet(); break;
     case 'noodleSplash': sfx.wet(); sfx.fruitBoom(); break;
     case 'coffeeSplash': sfx.shoot('coffee'); break;
+    case 'breadOn': sfx.shoot('bread'); break;
+    case 'breadHit': sfx.shoot('breadhit'); break;
+    case 'glassCharge': sfx.shoot('glasscharge'); break;
+    case 'spikeUp': sfx.shoot('chocospike'); break;
+    case 'fanBlow': sfx.shoot('fan'); break;
+    case 'glassBeam': sfx.shoot('glasses'); break;
     case 'sauceSplash': sfx.splat(); break;
     case 'windup': sfx.tick(); break;
     case 'throw': sfx.whistle(); floatText(d.enemy.x, d.enemy.y, d.kind === 'molo' ? '🔥 !' : '💣 !', 'bad', 1.4); break;
@@ -1020,11 +1066,14 @@ function refresh() {
 }
 
 const fpOf = id => (ITEMS[id].foot > 1 && !ITEMS[id].onShelves) ? ITEMS[id].foot : 1;   // size of the placement cursor (the soda statue is 3x3)
+const rangeShape = id => id === 'choco' ? 'cross' : id === 'fan' ? 'square' : undefined;   // Chocolate Shelf: its row + column. Electric Fan: a 5x5 square
 function rangeFor() {
   if (pickedTower && pickedTower.type === 'statue') return [pickedTower, STATUE_RANGE];
-  if (pickedTower && pickedTower.kind === 'tower') return [pickedTower, game.stat(pickedTower, 'range')];
+  if (pickedTower && pickedTower.type === 'fan') return [pickedTower, ITEMS.fan.area, 'square'];
+  if (pickedTower && pickedTower.kind === 'tower') return [pickedTower, game.stat(pickedTower, 'range'), rangeShape(pickedTower.type)];
   const c = preview || hover;
-  if (selected && c && ITEMS[selected].range) return [c, ITEMS[selected].range * (ITEMS[selected].kind === 'skill' ? 1 : game.mods.range)];
+  if (selected && c && selected === 'fan') return [c, ITEMS.fan.area, 'square'];
+  if (selected && c && ITEMS[selected].range) return [c, ITEMS[selected].range * (ITEMS[selected].kind === 'skill' ? 1 : game.mods.range), rangeShape(selected)];
   if (selected && c && ITEMS[selected].radius) return [c, ITEMS[selected].radius];
   return [null, 0];
 }
@@ -1464,19 +1513,22 @@ function showBonusReveal(kind, cards) {
     tarot.innerHTML = pxText(`<div class="tt"><div class="th">${B.icon} ${B.name}</div>
       <div class="ts">${pages > 1 ? `Cards ${page * per + 1}-${page * per + batch.length} of ${cards.length} · ` : ''}All of them are active</div>
       <div class="t3d" id="t3d"></div></div>`);
-    tarot.classList.add('on');
+    tarot.classList.remove('out'); tarot.classList.add('on', 'bonus');   // 'bonus': hover and tapping on the cards are off
     stage3d ||= createTarotStage();
     let flips = 0, moved = false;
     const next = () => {   // no tapping needed: once the cards are face up the table moves on by itself
       if (moved || mine !== page) return; moved = true;
-      if (++page < pages) { stage3d.stop(); setTimeout(run, 60); } else { hideTarot(); refresh(); }
+      if (++page < pages) { stage3d.stop(); setTimeout(run, 60); } else fadeOutTarot(refresh);
     };
     stage3d.show($('t3d'), batch, {
       onDeal: () => sfx.deal(),
       onFlip: () => { sfx.flip(); if (++flips >= batch.length) tarotTimers.push(setTimeout(next, 1800)); },
       onPick: () => sfx.pick(),
-      onDone: next,   // a tap still works as a skip
+      onDone: next,
+      hover: false, pick: false,   // bonus cards are only shown: no hover tilt, nothing to choose
     });
+    requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));   // stage re-measures its (now shrunk) container
+    tarot.onclick = () => { if (tarot.classList.contains('bonus')) next(); };   // tapping the dark table skips ahead (the cards themselves ignore the pointer)
     tarotTimers.push(setTimeout(next, 9000));   // safety: never get stuck if a flip event doesn't come
   };
   run();
@@ -1488,16 +1540,44 @@ tarotCss.textContent = `
 #tarot{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 40%,rgba(70,34,130,.92),rgba(6,3,16,.97));overflow:hidden;padding:12px;box-sizing:border-box;color:#fff;font-family:var(--cf)}
 #tarot.on{display:flex;animation:tfade .25s both}
 @keyframes tfade{from{opacity:0}to{opacity:1}}
-#tarot .tt{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%;height:100%;max-width:1400px}
+#tarot .tt{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%;height:100%;min-height:0;max-width:1400px}
 #tarot .th{font:700 clamp(20px,4.6vw,32px)/1.1 var(--cf);color:#ffcf4a;text-align:center;text-shadow:0 3px 0 #000}
 #tarot .ts{font:500 clamp(12px,2.8vw,16px)/1.2 var(--cf);color:#cfc6ff;text-align:center}
-#tarot .t3d{position:relative;flex:1;width:100%;min-height:240px}
+#tarot .t3d{position:relative;flex:1 1 0;width:100%;min-height:0;overflow:hidden}
+#tarot .th,#tarot .ts{flex:none}
+/* bonus cards: just a show, no hover and no picking. The whole table fades and scales away when it is done */
+#tarot.bonus .t3d{pointer-events:none}
+#tarot.bonus .t3d *{pointer-events:none!important;cursor:default!important}
+#tarot.out{animation:tOut .5s cubic-bezier(.5,0,.9,.5) both;pointer-events:none}
+#tarot.out .tt{animation:ttOut .5s cubic-bezier(.5,0,.9,.5) both}
+@keyframes tOut{from{opacity:1}to{opacity:0}}
+@keyframes ttOut{from{transform:scale(1);opacity:1}to{transform:scale(.6);opacity:0}}
 #tarot .tbtn{font:700 16px/1 var(--cf);padding:12px 20px;border-radius:99px;border:0;background:#ffc233;color:#5a3a00;cursor:pointer;box-shadow:0 4px 0 #d9962a;min-height:44px;flex:none}
-#tarot .tbtn:disabled{opacity:.45}`;
+#tarot .tbtn:disabled{opacity:.45}
+/* small screens: shrink header + button so the 3D card stage gets the room */
+@media (max-height:560px){
+  #tarot{padding:max(6px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))}
+  #tarot .tt{gap:4px}
+  #tarot .th{font-size:clamp(15px,3.6vw,22px)}
+  #tarot .ts{font-size:clamp(10px,2.2vw,13px)}
+  #tarot .tbtn{font-size:13px;padding:7px 16px;min-height:34px;box-shadow:0 3px 0 #d9962a}
+}
+@media (max-height:420px){
+  #tarot .tt{gap:2px}
+  #tarot .th{font-size:15px}
+  #tarot .ts{display:none}
+  #tarot .tbtn{font-size:12px;padding:5px 14px;min-height:30px}
+}`;
 document.head.appendChild(tarotCss);
 const tarot = document.createElement('div'); tarot.id = 'tarot'; document.body.appendChild(tarot);
 let stage3d = null;
-const hideTarot = () => { tarot.classList.remove('on'); if (stage3d) stage3d.stop(); setTimeout(drainNewItems, 0); };
+const hideTarot = () => { tarot.classList.remove('on', 'out', 'bonus'); if (stage3d) stage3d.stop(); setTimeout(drainNewItems, 0); };
+// fade + scale the card table away, then close it
+function fadeOutTarot(then) {
+  if (!tarot.classList.contains('on')) { if (then) then(); return; }
+  tarot.classList.add('out');
+  setTimeout(() => { hideTarot(); if (then) then(); }, 520);
+}
 let tarotTimers = [];
 function showRestock() {
   if (!game || game.phase !== 'restock') return;
@@ -1506,7 +1586,7 @@ function showRestock() {
   tarot.innerHTML = pxText(`<div class="tt"><div class="th">${perma ? '💰 KINSENAS BONUS SWELDO' : '📦 Morning delivery'} — day ${game.wave + 1}</div>
     <div class="ts">${perma ? 'Boss defeated! Your Kinsenas bonus lasts for the whole run (not kept in other saves). Pick one' : 'You survived night ' + game.wave + '. Pick a card'} · Till ${game.lives}/${game.maxLives}</div>
     <div class="t3d" id="t3d"></div><button class="tbtn" id="t-reroll" ${game.rerolls ? '' : 'disabled'}>🔄 Reroll (${game.rerolls})</button></div>`);
-  tarot.classList.add('on');
+  tarot.classList.remove('out', 'bonus'); tarot.onclick = null; tarot.classList.add('on');
   stage3d ||= createTarotStage();
   let busy = false;
   stage3d.show($('t3d'), game.choices, {
@@ -1514,6 +1594,7 @@ function showRestock() {
     onPick: () => { busy = true; sfx.pick(); },
     onDone: id => { hideTarot(); game.pickUpgrade(id); refresh(); },
   });
+  requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
   $('t-reroll').onclick = () => { if (busy) return; if (game.reroll()) showRestock(); else sfx.bad(); };
 }
 

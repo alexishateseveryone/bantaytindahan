@@ -139,6 +139,14 @@ ITEMS.cereal = { id: 'cereal', kind: 'tower', name: 'Cereal Shelf', cost: 110, r
   desc: 'Customers grab a box. At night it lobs a giant cereal box ahead of the burglars. It stands as a wall for 5 seconds: they must walk around or smash it.' };
 ITEMS.tissue = { id: 'tissue', kind: 'tower', name: 'Tissue Dispenser', cost: 120, range: 4.5, dmg: 14, rate: 1.1, speed: 9.5, chill: 0.4, chillTime: 1.6, wear: 1 / 110, color: 0x8fb4e8, sale: [2, 4],
   desc: 'Customers pull a tissue. Only fires along its own row or column (never omni): a roll of tissue unrolls down the lane and pierces EVERY burglar on it.' };
+ITEMS.bread = { id: 'bread', kind: 'tower', name: 'Bread Station', cost: 150, range: 2.9, area: 2, dmg: 9, rate: 1.5, loaves: 5, wear: 1 / 110, color: 0xd9953a, sale: [3, 5],
+  desc: 'Customers grab a fresh loaf. When a burglar steps into the 4x4 area around it, 5 giant loaves rise up and keep orbiting, smacking everyone they touch, until the area is clear.' };
+ITEMS.glasses = { id: 'glasses', kind: 'tower', name: 'Eyeglasses Stand', cost: 230, range: 5, dmg: 120, rate: 1, charge: 2, rest: 4, wear: 1 / 70, color: 0x39465c, sale: [4, 7],
+  desc: 'Customers try on frames. Spots a burglar anywhere in a 10x10 area, charges for 2s, then fires a piercing laser that one-shots normal burglars. It has to rest for 4s afterwards.' };
+ITEMS.choco = { id: 'choco', kind: 'tower', name: 'Chocolate Shelf', cost: 160, range: 4, dmg: 11, rate: 0.7, slow: 0.6, slowTime: 0.5, spikeLife: 0.9, stagger: 0.09, wear: 1 / 100, color: 0x6b3a22, sale: [3, 6],
+  desc: 'Customers grab a chocolate bar. Only fires straight up, down, left or right: a row of 3D chocolate spikes pops out of every tile on the lane, hurting burglars and slowing them for 0.5s.' };
+ITEMS.fan = { id: 'fan', kind: 'tower', name: 'Electric Fan Bundle', cost: 170, range: 2, area: 2, boostRate: 1.4, boostTime: 1.0, wear: 1 / 120, color: 0x6fa8ff, sale: [3, 6],
+  desc: 'Customers pick up a fan. A support item: whenever a machine in the 5x5 area around it fires, the fans blow on it and it fires 40% faster for a moment. It never shoots by itself.' };
 ITEMS.cerealbox = { id: 'cerealbox', kind: 'shelf', name: 'Cereal Box', cost: 0, hp: 60, cap: 0, color: 0xff9f1c,
   desc: 'A temporary wall made by the Cereal Shelf. It disappears after a few seconds.' };
 // SKILL ITEMS: one-off tricks (not sellables). The mop is a floor trap; the other two are used at night and go off right where you drop them.
@@ -156,6 +164,12 @@ ITEMS.burgerwall = { id: 'burgerwall', kind: 'shelf', name: 'Giant Burger', cost
   desc: 'A temporary wall made by the All Out Burger.' };
 ITEMS.goldapple = { id: 'goldapple', kind: 'skill', name: 'Golden Apple', cost: 160, fuse: 3, size: 3, boostRate: 1.8, boostDmg: 1.25, boostRange: 1.15, dmg: 24, push: 9, soak: 5, soakTime: 3, puddle: 3, puddleSlow: 0.5, color: 0xffc83a,
   desc: 'Night skill. For 3 seconds every machine fires faster, hits harder and reaches further (and does not wear out). Then the apple bursts in a golden 3x3 blast that shoves burglars away and soaks them in molten gold.' };
+ITEMS.waterbottles = { id: 'waterbottles', kind: 'skill', name: 'Water Bottles', cost: 110, fuse: 0.95, scatter: 0.85, size: 5, bottles: 14, dmg: 14, push: 4.5, slow: 0.55, slowTime: 3.2, zoneTime: 3, color: 0x4fb4ff,
+  desc: 'Night skill. A pack of water bottles falls from the ceiling and bursts open, scattering bottles all over the floor. A moment later they all burst together in a splash over a 5x5 grid: burglars inside are hurt, shoved and slowed, and every fire in the splash is put out.' };
+ITEMS.chocobar = { id: 'chocobar', kind: 'skill', name: 'Chocolate Bar', cost: 120, fuse: 0.7, hold: 8, size: 3, dmg: 16, stun: 0.5, shield: 220, onItems: true, color: 0x6b3a22,
+  desc: 'Night skill. Can be dropped even on top of shelves and machines. A giant 3x3 chocolate bar falls from the ceiling and stands as a sturdy fence for 8 seconds: burglars have to smash through it, and anything under it gets a thick chocolate shield that soaks up damage.' };
+ITEMS.chocowall = { id: 'chocowall', kind: 'shelf', name: 'Chocolate Fence', cost: 0, hp: 800, cap: 0, color: 0x6b3a22,
+  desc: 'A temporary wall made by the Chocolate Bar.' };
 // ---- shelf family: all of these are "shelves" (burglars smash them, tap to restock), each with a twist ----
 ITEMS.steel = { id: 'steel', kind: 'shelf', name: 'Steel Shelf', cost: 70, hp: 360, cap: MAX_STOCK * 3, foot: 3, onShelves: true, color: 0xaab2c0, sale: [4, 8],
   desc: 'Upgrades a row of 3 shelves into one steel shelf: holds all their stock and is much harder to smash. Pays back 75% of its price when destroyed.' };
@@ -167,15 +181,15 @@ ITEMS.fence = { id: 'fence', kind: 'shelf', name: 'Security Fence', cost: 10, hp
   desc: 'A cheap, sturdy steel barrier. Burglars have to walk around it or smash through. Use it to build a maze.' };
 export const BUILD_PRICE_MUL = 0.7;   // everything you build / place is 30% cheaper than the base prices above
 for (const it of Object.values(ITEMS)) if (it.cost > 0) it.cost = Math.max(1, Math.round(it.cost * BUILD_PRICE_MUL));
-export const SELLABLES = ['shelf', 'fence', 'cans', 'gum', 'fruit', 'sauce', 'soda', 'cola', 'steel', 'hotdog', 'micro', 'atm', 'statue', 'fridge', 'water', 'donut', 'cereal', 'tissue', 'coffee', 'noodle', 'eggtray'];   // shelves + turrets: the things customers buy from
-export const SKILLS = ['mop', 'shakecola', 'cigs', 'icecubes', 'bananas', 'burger', 'goldapple'];
+export const SELLABLES = ['shelf', 'fence', 'cans', 'gum', 'fruit', 'sauce', 'soda', 'cola', 'steel', 'hotdog', 'micro', 'atm', 'statue', 'fridge', 'water', 'donut', 'cereal', 'tissue', 'coffee', 'noodle', 'eggtray', 'bread', 'glasses', 'choco', 'fan'];   // shelves + turrets: the things customers buy from
+export const SKILLS = ['mop', 'shakecola', 'cigs', 'icecubes', 'bananas', 'burger', 'goldapple', 'waterbottles', 'chocobar'];
 // Day one: only the shelf, the vending machine and the bubble gum machine. Everything else has to be reached (a day) AND bought (store profit).
 export const BASE_UNLOCKS = ['shelf', 'cans', 'gum'];
 // Unlocking is paid with the run's own cash (store profit), from the build menu. Each run starts with only the base items.
-export const UNLOCKS = { hotdog: 35, sauce: 40, soda: 45, micro: 80, cola: 55, water: 60, fence: 25, steel: 70, fruit: 30, fridge: 90, cereal: 70, eggtray: 80, tissue: 85, noodle: 90, donut: 100, coffee: 110, atm: 130, statue: 150 };   // much cheaper than before. Skill items are NOT here: they unlock by goals (SKILL_UNLOCKS)
+export const UNLOCKS = { hotdog: 35, sauce: 40, soda: 45, micro: 80, cola: 55, water: 60, fence: 25, steel: 70, fruit: 30, fridge: 90, cereal: 70, eggtray: 80, tissue: 85, noodle: 90, donut: 100, coffee: 110, bread: 120, glasses: 170, atm: 130, statue: 150, choco: 140, fan: 150 };   // much cheaper than before. Skill items are NOT here: they unlock by goals (SKILL_UNLOCKS)
 // The first day each item can be bought. Each one arrives with the robber that needs it (robbers appear: runner day 3, jacket 4, vest 5, molotov 6, bruiser 7, motor bandit 8, bat 9).
 export const UNLOCK_DAY = {   // exactly ONE new item per day
-  hotdog: 2, sauce: 3, soda: 4, micro: 5, cola: 6, water: 7, fence: 8, steel: 9, fruit: 10, fridge: 11, cereal: 12, eggtray: 13, tissue: 14, noodle: 15, donut: 16, coffee: 17, atm: 18, statue: 19,
+  hotdog: 2, sauce: 3, soda: 4, micro: 5, cola: 6, water: 7, fence: 8, steel: 9, fruit: 10, fridge: 11, cereal: 12, eggtray: 13, tissue: 14, noodle: 15, donut: 16, coffee: 17, atm: 18, statue: 19, bread: 20, glasses: 21, choco: 22, fan: 23,
 };
 // Skill items unlock by doing things, never by money or day. done() is checked all the time; prog() is [have, need] for the menu.
 const maxed = (g, ...ids) => ids.every(t => g.countOf(t) >= g.limitOf(t));
@@ -189,6 +203,8 @@ export const SKILL_UNLOCKS = {
   burger:    { text: 'Have 5 Hot Dog Launchers and 5 Hot Sauce Lobbers in your store', done: g => g.countOf('hotdog') >= 5 && g.countOf('sauce') >= 5,
                prog: g => [Math.min(g.countOf('hotdog'), 5) + Math.min(g.countOf('sauce'), 5), 10] },
   goldapple: { text: 'Put 20 Fruit Basket Shelves in your store', done: g => g.countOf('fruit') >= 20, prog: g => [Math.min(g.countOf('fruit'), 20), 20] },
+  waterbottles: { text: 'Have the max Water Dispensers in your store', done: g => maxed(g, 'water'), prog: g => [Math.min(g.countOf('water'), g.limitOf('water')), g.limitOf('water')] },
+  chocobar:  { text: 'Have the max Chocolate Shelves in your store', done: g => maxed(g, 'choco'), prog: g => [Math.min(g.countOf('choco'), g.limitOf('choco')), g.limitOf('choco')] },
 };
 // the build menu lists everything in the order it unlocks: day 1 items first, then day 2, day 3 ... then the skill items
 const dayKey = id => SKILLS.includes(id) ? 10000 + SKILLS.indexOf(id) : (UNLOCK_DAY[id] ?? 1) * 100 + (Object.keys(UNLOCK_DAY).indexOf(id) + 1);
@@ -197,7 +213,7 @@ export const MAX_ROOM = 4;
 export const MAX_PERMIT = 12;
 export const PERMIT_FOR_RENO = [3, 6, 9, 12];   // store permit level you need for the 1st / 2nd / 3rd / 4th renovation
 // how many of each thing you may place before the first renovation; every renovation raises each limit (by half the base, at least 1)
-export const ITEM_LIMITS = { shelf: 20, fence: 20, fruit: 20, steel: 4, statue: 1, cans: 6, gum: 4, sauce: 5, soda: 4, cola: 3, hotdog: 5, micro: 2, atm: 2, fridge: 2, mop: 8, water: 3, donut: 3, cereal: 3, tissue: 3, coffee: 2, noodle: 3, eggtray: 3 };
+export const ITEM_LIMITS = { shelf: 20, fence: 20, fruit: 20, steel: 4, statue: 1, cans: 6, gum: 4, sauce: 5, soda: 4, cola: 3, hotdog: 5, micro: 2, atm: 2, fridge: 2, mop: 8, water: 3, donut: 3, cereal: 3, tissue: 3, coffee: 2, noodle: 3, eggtray: 3, bread: 2, glasses: 2, choco: 3, fan: 2 };
 export const limitGrow = base => Math.max(1, Math.round(base / 2));
 export const RENO_COST = [500, 1200, 2200, 3600];   // cash price of the next room level (RENOVATE tab)
 export const MAX_LEVEL = 3;
@@ -275,6 +291,13 @@ export const UPGRADES = [
   rateCard('quickroll', '📏', 'Quick Unroll', 1, 'tissue', 'Tissue Dispensers'),
   dmgCard('broth', '🍜', 'Extra Broth', 4, 'noodle', 'Noodle Station'),
   dmgCard('freerange', '🥚', 'Free Range', 4, 'eggtray', 'Egg Tray'),
+  dmgCard('crustybread', '🍞', 'Extra Crusty Crust', 20, 'bread', 'Bread Station'),
+  rateCard('freshbatch', '🥖', 'Fresh Out the Oven', 20, 'bread', 'Bread Stations', 10),
+  dmgCard('prescription', '👓', 'Prescription Lenses', 21, 'glasses', 'Eyeglasses Stand', 12),
+  rateCard('bluelight', '🕶️', 'Blue-Light Capacitor', 21, 'glasses', 'Eyeglasses Stands charge and cool down', 10),
+  dmgCard('darkchoc', '🍫', 'Extra Dark Chocolate', 22, 'choco', 'Chocolate Shelf', 12),
+  rateCard('cocoarush', '🍬', 'Cocoa Rush', 22, 'choco', 'Chocolate Shelves'),
+  U('turbofan', '🌀', 'Turbo Blades', 23, m => `Electric Fan boost +${P(8, m)}%.`, (g, m) => g.mods.rate.fan *= up(8, m), g => hasTower(g, 'fan')),
   U('maint', '🔧', 'Maintenance Contract', 2, m => `Turrets wear out ${P(15, m)}% slower.`, (g, m) => g.mods.wear *= down(15, m), g => g.towers.some(t => t.kind === 'tower')),
   U('casing', '🛡️', 'Reinforced Casing', 2, m => `Turrets +${P(25, m)}% HP vs bombs and dashes (heals them).`, (g, m) => { const k = up(25, m); g.mods.towerHp *= k; g.towers.forEach(t => { if (t.kind === 'tower') { t.maxhp *= k; t.hp = t.maxhp; } }); }, g => g.towers.some(t => t.kind === 'tower')),
   U('mirror', '🪞', 'Convex Mirror', 1, m => `All tower range +${P(4, m)}%.`, (g, m) => g.mods.range *= up(4, m)),
@@ -347,7 +370,7 @@ export const BONUS_CARDS = {
 // Room expansion: every level makes the (square) store 2 tiles wider and taller. Applies to the next new store.
 export const ROOM_UPGRADE = { id: 'room', icon: '📐', name: 'Bigger Starting Store', desc: 'New stores start 2 tiles wider and taller / level (you can also renovate in the build menu)', max: MAX_ROOM, cost: l => 120 + l * 140 };
 // Every machine except the starter ones is a one-time purchase.
-export const UNLOCK_ICONS = { shakecola: '🍾', cigs: '🚬', icecubes: '🧊', bananas: '🍌', burger: '🍔', goldapple: '🍏', mop: '🧹', sauce: '🌶️', gum: '🍬', soda: '🥤', cola: '🍹', hotdog: '🌭', micro: '🍲', atm: '🏧', fridge: '🧊', fence: '🚧', fruit: '🍎', steel: '🗄️', statue: '🗿', water: '🚰', donut: '🍩', cereal: '🥣', tissue: '🧻', coffee: '☕', noodle: '🍜', eggtray: '🥚' };
+export const UNLOCK_ICONS = { shakecola: '🍾', cigs: '🚬', icecubes: '🧊', bananas: '🍌', burger: '🍔', goldapple: '🍏', waterbottles: '💧', chocobar: '🍫', mop: '🧹', sauce: '🌶️', gum: '🍬', soda: '🥤', cola: '🍹', hotdog: '🌭', micro: '🍲', atm: '🏧', fridge: '🧊', fence: '🚧', fruit: '🍎', steel: '🗄️', statue: '🗿', water: '🚰', donut: '🍩', cereal: '🥣', tissue: '🧻', coffee: '☕', noodle: '🍜', eggtray: '🥚', bread: '🍞', glasses: '👓', choco: '🍫', fan: '💨' };
 export const UNLOCK_META = Object.keys(UNLOCKS).map(id => ({
   id: 'u_' + id, item: id, icon: UNLOCK_ICONS[id], name: ITEMS[id].name, desc: 'Unlocks this in the build menu.', max: 1, cost: () => UNLOCKS[id],
 }));
@@ -390,7 +413,7 @@ export class Game {
     this.perma = [];                // permanent cards won this run (one after every boss); part of the run save only
     this.unlocked = new Set(BASE_UNLOCKS); this.nightIn = 0;
     this.mods = {
-      dmg: { cans: 1, sauce: 1, soda: 1, micro: 1, hotdog: 1, fridge: 1, gum: 1, cola: 1, atm: 1, water: 1, donut: 1, cereal: 1, tissue: 1, coffee: 1, noodle: 1, eggtray: 1 }, rate: { cans: 1, sauce: 1, soda: 1, micro: 1, hotdog: 1, fridge: 1, gum: 1, cola: 1, atm: 1, water: 1, donut: 1, cereal: 1, tissue: 1, coffee: 1, noodle: 1, eggtray: 1 },
+      dmg: { cans: 1, sauce: 1, soda: 1, micro: 1, hotdog: 1, fridge: 1, gum: 1, cola: 1, atm: 1, water: 1, donut: 1, cereal: 1, tissue: 1, coffee: 1, noodle: 1, eggtray: 1, bread: 1, glasses: 1, choco: 1, fan: 1 }, rate: { cans: 1, sauce: 1, soda: 1, micro: 1, hotdog: 1, fridge: 1, gum: 1, cola: 1, atm: 1, water: 1, donut: 1, cereal: 1, tissue: 1, coffee: 1, noodle: 1, eggtray: 1, bread: 1, glasses: 1, choco: 1, fan: 1 },
       waterExtra: 0, waterR: 1, donutExtra: 0, boxLife: 0, boxHp: 1, projExtra: 0,
       gumExtra: 0, push: 1, soak: 1, swirlTime: 1, swirlDmg: 1, fruitDmg: 1, statueRate: 1,
       bounce: 0, ice: 0, rateAll: 1, range: 1, cost: 1, cash: 1.365, burn: 1, splash: 1, slow: 0, crit: 0,
@@ -399,7 +422,7 @@ export class Game {
     // blocked: 0 free, 1 permanent wall/prop, 2 tower, 3 shelf (breakable by burglars)
     this.blocked = new Uint8Array(COLS * ROWS);
     this.towers = []; this.traps = []; this.enemies = []; this.projectiles = []; this.customers = []; this.walkers = [];
-    this.fires = []; this.bombs = []; this.smokes = []; this.ice = []; this.zones = []; this.swirls = []; this.skills = []; this.fruits = []; this.donuts = []; this.flyDoors = []; this.rolls = []; this.eggs = []; this.noodleCups = []; this.tornados = [];   // sauce puddles, enemy bombs waiting to blow, scattered ice cubes, ATM receipt whirlwinds
+    this.fires = []; this.bombs = []; this.smokes = []; this.ice = []; this.zones = []; this.swirls = []; this.skills = []; this.fruits = []; this.donuts = []; this.flyDoors = []; this.rolls = []; this.spikes = []; this.eggs = []; this.noodleCups = []; this.tornados = [];   // sauce puddles, enemy bombs waiting to blow, scattered ice cubes, ATM receipt whirlwinds
     this.shelves = []; this.obstacles = [];
     this.spawnQueue = []; this.waveTime = 0; this.waveTotal = 0; this.subWave = 1; this.subWaves = 1; this.gapT = 0; this.raid = null; this.robTornados = [];
     this.dayQueue = []; this.dayTime = 0; this.walkT = 0.5; this.dayWalk = 0;
@@ -535,7 +558,7 @@ export class Game {
     this.blocked = new Uint8Array(COLS * ROWS);
     for (const sh of this.shelves) for (const [cx, cy] of this.cellsOf(sh)) this.blocked[idx(cx, cy)] = 3;
     for (const t of this.towers) this.blocked[idx(t.x, t.y)] = 2;
-    this.enemies = []; this.projectiles = []; this.fires = []; this.bombs = []; this.smokes = []; this.ice = []; this.zones = []; this.swirls = []; this.skills = []; this.fruits = []; this.donuts = []; this.flyDoors = []; this.rolls = []; this.eggs = []; this.noodleCups = []; this.tornados = []; this.customers = []; this.walkers = [];
+    this.enemies = []; this.projectiles = []; this.fires = []; this.bombs = []; this.smokes = []; this.ice = []; this.zones = []; this.swirls = []; this.skills = []; this.fruits = []; this.donuts = []; this.flyDoors = []; this.rolls = []; this.spikes = []; this.eggs = []; this.noodleCups = []; this.tornados = []; this.customers = []; this.walkers = [];
     this.spawnQueue = []; this.gapT = 0; this.subWave = 1; this.subWaves = 1; this.dayQueue = []; this.waveTime = 0; this.dayTime = 0; this.waveTotal = 0; this.nightIn = 0; this.raid = null; this.robTornados = [];
     this.nextId = Math.max(this.nextId, s.nextId || 0);
     this.phase = 'prep'; this.daySnap = null;
@@ -653,7 +676,7 @@ export class Game {
   shelfNear(s, x, y) { let m = 1e9; for (const [cx, cy] of this.cellsOf(s)) m = Math.min(m, Math.hypot(cx - x, cy - y)); return m; }
   capOf(s) { const c = ITEMS[s.type || 'shelf'].cap; return c === undefined ? MAX_STOCK : c; }          // how many goods it holds
   unitCostOf(s) { return Math.max(1, Math.round(this.unitCost() * (ITEMS[s.type || 'shelf'].unitMul || 1))); }
-  isStation(s) { return s.type !== 'statue' && s.type !== 'fence' && s.type !== 'cerealbox' && s.type !== 'burgerwall'; }                                       // customers shop here
+  isStation(s) { return s.type !== 'statue' && s.type !== 'fence' && s.type !== 'cerealbox' && s.type !== 'burgerwall' && s.type !== 'chocowall'; }                                       // customers shop here
   // an existing plain shelf row of 3 that contains (x, y), for upgrading to a steel shelf (middle of the row preferred)
   steelWindow(x, y) {
     const plain = (cx, cy) => { const s = this.shelfAt(cx, cy); return s && !s.type && s.placed !== false; };
@@ -736,6 +759,7 @@ export class Game {
     this.cash -= cost;
     if (def.kind === 'skill') {
       const sk = { id: this.nextId++, kind: 'skill', type, x, y, t: def.fuse || 0, max: def.fuse || 1, left: def.count || 0, gap: 0, kick: 0 };
+      if (type === 'waterbottles') sk.bottles = this.rollBottles(x, y, def);
       this.skills.push(sk); this.emit('skillPlace', { skill: sk }); return true;
     }
     if (def.kind === 'trap') {
@@ -1311,6 +1335,7 @@ export class Game {
     }
     if (!inRange.length) { if (t.facing !== undefined) t.angle = t.facing; return false; }   // idle: face an open side
     if (t.type === 'tissue') return this.tissueFire(t, inRange, dmg);   // only along its own row / column
+    if (t.type === 'choco') return this.chocoFire(t, inRange, dmg);     // only along its own row / column, spikes on every tile
     if (t.type === 'coffee') {   // splash: everyone inside the 4x4 square around the machine
       const A = ITEMS.coffee.area, hit = inRange.filter(e => Math.abs(e.x - t.x) <= A && Math.abs(e.y - t.y) <= A);
       if (!hit.length) { if (t.facing !== undefined) t.angle = t.facing; return false; }
@@ -1473,6 +1498,8 @@ export class Game {
     if (sk.type === 'bananas') return this.stepBananas(sk, dt, def);
     if (sk.type === 'burger') return this.stepBurger(sk, dt, def);
     if (sk.type === 'goldapple') return this.stepGoldApple(sk, dt, def);
+    if (sk.type === 'waterbottles') return this.stepWaterBottles(sk, dt, def);
+    if (sk.type === 'chocobar') return this.stepChocoBar(sk, dt, def);
     // cigarette pack: lobs its cigarettes one after another, then disappears
     sk.gap -= dt;
     if (sk.left > 0 && sk.gap <= 0) { sk.gap = def.interval; sk.left--; this.lobCig(sk, def); sk.kick = 1; }
@@ -1629,6 +1656,90 @@ export class Game {
       this.damage(e, p.dmg * 0.5);
     }
     this.emit('miniPop', { x: p.tx, y: p.ty });
+  }
+  // ---------- Water Bottles: the pack falls, bursts open and scatters bottles over the 5x5 floor, then they all burst in one splash that puts out every fire ----------
+  rollBottles(x, y, def) {   // one bottle per spot, spread over the 5x5 grid (some cells get none, some a bit off-centre)
+    const half = Math.floor(def.size / 2), cells = [];
+    for (let i = -half; i <= half; i++) for (let j = -half; j <= half; j++) {
+      const cx = x + i, cy = y + j;
+      if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) continue;
+      cells.push([cx, cy]);
+    }
+    for (let k = cells.length - 1; k > 0; k--) { const j = Math.floor(this.rng() * (k + 1)); [cells[k], cells[j]] = [cells[j], cells[k]]; }
+    return cells.slice(0, def.bottles).map(([cx, cy]) => ({ x: cx + (this.rng() - 0.5) * 0.5, y: cy + (this.rng() - 0.5) * 0.5, rot: this.rng() * Math.PI * 2, roll: (this.rng() < 0.5 ? 1 : -1) * (1.2 + this.rng() * 1.6) }));
+  }
+  stepWaterBottles(sk, dt, def) {
+    if (!sk.landed) {
+      sk.t -= dt;
+      if (sk.t <= 0) { sk.landed = true; sk.s = def.scatter; sk.sMax = def.scatter; this.emit('waterLand', { x: sk.x, y: sk.y, bottles: sk.bottles }); }
+      return;
+    }
+    sk.s -= dt;
+    if (sk.s <= 0 && !sk.done) { sk.done = true; this.waterBurst(sk, def); }
+  }
+  waterBurst(sk, def) {
+    const half = def.size / 2, dmg = def.dmg * this.mods.globalDmg;
+    for (const e of this.enemies) {
+      if (e.dead || Math.abs(e.x - sk.x) > half || Math.abs(e.y - sk.y) > half) continue;
+      this.damage(e, dmg); if (e.dead) continue;
+      this.chill(e, def.slow, def.slowTime);
+      e.burn = 0; e.burnDps = 0;   // a burning burglar is doused
+      const dx = e.x - sk.x, dy = e.y - sk.y, d = Math.hypot(dx, dy), a = this.rng() * Math.PI * 2;
+      this.shove(e, d > 0.05 ? dx / d : Math.cos(a), d > 0.05 ? dy / d : Math.sin(a), def.push * (e.boss ? 0.35 : 1), 6);
+    }
+    let out = 0;
+    for (const f of this.fires) if (f.foe && f.t > 0 && Math.abs(f.x - sk.x) < half + f.half && Math.abs(f.y - sk.y) < half + f.half) { f.t = 0; out++; }   // molotov / raid fire: gone at once
+    for (const it of [...this.towers.filter(x => x.kind === 'tower'), ...this.shelves]) {   // burning shelves and machines are put out too
+      if (!(it.burning > 0) || Math.abs(it.x - sk.x) > half + 0.6 || Math.abs(it.y - sk.y) > half + 0.6) continue;
+      it.burning = 0; it.burnMul = 1; it.bt = 0; out++;
+    }
+    (this.zones ||= []).push({ id: this.nextId++, kind: 'water', x: sk.x, y: sk.y, half, t: def.zoneTime, max: def.zoneTime, slow: 0.4 });
+    this.emit('waterBurst', { x: sk.x, y: sk.y, size: def.size, time: def.zoneTime, bottles: sk.bottles, out });
+  }
+  // ---------- Chocolate Bar: falls (even onto items), stands as a 3x3 fence, and shields whatever is under it ----------
+  stepChocoBar(sk, dt, def) {
+    if (!sk.landed) { sk.t -= dt; if (sk.t <= 0) this.chocoLand(sk, def); return; }
+    sk.h -= dt;
+    if (sk.h <= 0 && !sk.done) this.chocoBreak(sk, def);
+  }
+  chocoLand(sk, def) {
+    sk.landed = true; sk.t = 0; sk.h = def.hold; sk.walls = []; sk.guard = [];
+    const half = def.size / 2, dmg = def.dmg * this.mods.globalDmg;
+    for (const e of this.enemies) {   // the bar bonks whoever is under it
+      if (e.dead || Math.abs(e.x - sk.x) > half || Math.abs(e.y - sk.y) > half) continue;
+      this.damage(e, dmg); if (e.dead) continue;
+      if (!e.noSlow) e.stun = Math.max(e.stun, e.boss ? 0.12 : def.stun);
+    }
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const cx = sk.x + i, cy = sk.y + j;
+      if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) continue;
+      if (this.boxCellOk(cx, cy)) {   // a free cell becomes a chocolate fence piece
+        const w = { id: this.nextId++, kind: 'shelf', type: 'chocowall', x: cx, y: cy, v: 0, units: 0, hp: ITEMS.chocowall.hp, maxhp: ITEMS.chocowall.hp, hit: 0, placed: false, cost: 0, ttl: def.hold + 1, ttlMax: def.hold + 1, age: 0 };
+        this.shelves.push(w); this.blocked[idx(cx, cy)] = 3; sk.walls.push(w);
+      }
+    }
+    // everything standing under the bar gets a chocolate shield: extra HP on top of its own, gone again when the bar goes
+    for (const it of [...this.towers.filter(t => t.kind === 'tower' && !t.broken), ...this.shelves]) {
+      if (it.type === 'chocowall' || it.type === 'burgerwall' || it.type === 'cerealbox' || it.ttl !== undefined) continue;
+      if (!this.cellsOf(it).some(([x, y]) => Math.abs(x - sk.x) <= 1 && Math.abs(y - sk.y) <= 1)) continue;
+      it.hp += def.shield; sk.guard.push(it);
+    }
+    for (const e of this.enemies) {   // burglars that were walking INTO a new fence piece turn back to the cell they are in
+      if (e.dead || !sk.walls.some(w => w.x === e.tx && w.y === e.ty) || Math.hypot(e.x - e.tx, e.y - e.ty) <= 0.45) continue;
+      e.tx = Math.max(0, Math.min(COLS - 1, Math.round(e.x))); e.ty = Math.max(0, Math.min(ROWS - 1, Math.round(e.y)));
+    }
+    this.refreshPaths();
+    this.emit('chocoLand', { x: sk.x, y: sk.y, size: def.size });
+  }
+  chocoBreak(sk, def) {
+    sk.done = true;
+    for (const w of sk.walls || []) {
+      if (!this.shelves.includes(w)) continue;
+      this.shelves = this.shelves.filter(x => x !== w); this.blocked[idx(w.x, w.y)] = 0;
+    }
+    for (const it of sk.guard || []) if (it.hp > it.maxhp) it.hp = Math.max(1, Math.min(it.hp, it.maxhp));   // the shield melts: keep the item alive, but never above its own max
+    sk.walls = []; sk.guard = []; this.refreshPaths();
+    this.emit('chocoBreak', { x: sk.x, y: sk.y, size: def.size });
   }
   // ---------- Golden Apple: powers up every machine for 3 seconds, then bursts in a golden 3x3 ----------
   stepGoldApple(sk, dt, def) {
@@ -1977,6 +2088,153 @@ export class Game {
     this.emit('shoot', { tower: t });
     return true;
   }
+  // ---------- Bread Station: 5 loaves orbit the machine for as long as a burglar stands in its square ----------
+  stepBread(t, dt) {
+    const def = ITEMS.bread, L = t.level - 1, m = this.mods;
+    const A = def.area * (1 + 0.05 * L) * m.range * (this.goldBuff ? this.goldBuff.boostRange : 1);   // half-side of the square (2 = 4x4)
+    const foes = [];
+    for (const e of this.enemies) if (!e.dead && !(e.fall > 0) && Math.abs(e.x - t.x) <= A && Math.abs(e.y - t.y) <= A && !this.inSmoke(e.x, e.y)) foes.push(e);
+    const on = foes.length > 0;
+    if (on && !(t.bK > 0)) this.emit('breadOn', { tower: t });
+    t.bK = Math.max(0, Math.min(1, (t.bK || 0) + dt * (on ? 3 : -2.4)));
+    t.bA = (t.bA || 0) + dt * (2.4 + 1.4 * t.bK) * (m.rate[t.type] || 1) * m.rateAll;
+    t.bT = (t.bT || 0) + dt;
+    t.bRange = A;
+    t.bR = (0.85 + Math.max(0, A - 1.15) * (0.5 + 0.5 * Math.sin(t.bT * 1.3))) * (0.35 + 0.65 * t.bK);   // the loaves breathe in and out so the whole square gets swept
+    t.angle = t.bA;
+    if (t.bK <= 0.6 || !on) return;
+    const cd = t.bh || (t.bh = {}), dmg = this.stat(t, 'dmg'), gap = 1 / this.stat(t, 'rate');
+    for (const k of Object.keys(cd)) { cd[k] -= dt; if (cd[k] <= 0) delete cd[k]; }
+    const n = def.loaves;
+    for (let i = 0; i < n; i++) {
+      const a = t.bA + i * Math.PI * 2 / n, bx = t.x + Math.cos(a) * t.bR, by = t.y + Math.sin(a) * t.bR;
+      for (const e of foes) {
+        if (e.dead || cd[e.id] > 0 || Math.hypot(e.x - bx, e.y - by) > 0.55) continue;
+        cd[e.id] = gap;
+        this.damage(e, dmg);
+        this.emit('breadHit', { tower: t, x: e.x, y: e.y }); this.fanBlow(t);
+        if (!this.goldBuff) this.wearTower(t, 0.2);
+        if (t.broken) return;
+      }
+    }
+  }
+
+  // ---------- Eyeglasses Stand: sees a burglar in a 10x10 square, charges 2s, fires a piercing laser, rests 4s ----------
+  stepGlasses(t, dt) {
+    const def = ITEMS.glasses, m = this.mods, R = this.stat(t, 'range'), sp = (m.rate[t.type] || 1) * m.rateAll;
+    const foes = [];
+    for (const e of this.enemies) if (!e.dead && e.x > -0.5 && e.y > -0.5 && e.x < COLS - 0.5 && e.y < ROWS - 0.5 && !(e.fall > 0) && Math.abs(e.x - t.x) <= R && Math.abs(e.y - t.y) <= R && !this.inSmoke(e.x, e.y)) foes.push(e);
+    t.gS = t.gS || 'ready';
+    const best = () => {   // the line that pierces the most burglars (ties: the one closest to the register)
+      let b = null, bs = -1e9;
+      for (const e of foes) {
+        const d = Math.hypot(e.x - t.x, e.y - t.y); if (d < 0.5) continue;
+        const ux = (e.x - t.x) / d, uy = (e.y - t.y) / d;
+        let n = 0; for (const o of foes) { const ox = o.x - t.x, oy = o.y - t.y, al = ox * ux + oy * uy; if (al > 0 && Math.abs(ox * uy - oy * ux) <= 0.5) n++; }
+        const s = n * 100 - this.progress(e);
+        if (s > bs) { bs = s; b = e; }
+      }
+      return b;
+    };
+    if (t.gS === 'ready') {
+      t.gK = 0;
+      if (foes.length) { t.gS = 'charge'; t.gT = 0; this.emit('glassCharge', { tower: t }); }
+      else { if (t.facing !== undefined) t.angle = t.facing; return; }
+    }
+    if (t.gS === 'charge' || t.gS === 'hold') {
+      const tg = best(); if (tg) t.angle = Math.atan2(tg.x - t.x, tg.y - t.y);
+      if (t.gS === 'charge') { t.gT += dt * sp; t.gK = Math.min(1, t.gT / def.charge); if (t.gT >= def.charge) t.gS = 'hold'; }
+      if (t.gS === 'hold') {
+        if (!tg) return;   // charged and waiting: the moment somebody walks in, it fires
+        this.fireLaser(t, tg, R);
+        t.gS = 'rest'; t.gT = 0; t.gK = 0;
+      }
+      return;
+    }
+    if (t.gS === 'rest') {
+      t.gT += dt * sp; t.gK = 0;
+      if (t.gT >= def.rest) { t.gS = 'ready'; t.gT = 0; this.emit('glassReady', { tower: t }); }
+    }
+  }
+  fireLaser(t, tg, R) {
+    const d = Math.hypot(tg.x - t.x, tg.y - t.y), ux = (tg.x - t.x) / d, uy = (tg.y - t.y) / d;
+    const len = R * 1.45, dmg = this.stat(t, 'dmg'), hits = [];
+    for (const e of this.enemies) {
+      if (e.dead || (e.fall > 0)) continue;
+      const ox = e.x - t.x, oy = e.y - t.y, al = ox * ux + oy * uy;
+      if (al < 0.2 || al > len || Math.abs(ox * uy - oy * ux) > 0.5) continue;
+      hits.push(e);
+    }
+    t.angle = Math.atan2(ux, uy);
+    this.emit('glassBeam', { tower: t, x: t.x, y: t.y, ux, uy, len, hits: hits.map(e => ({ x: e.x, y: e.y })) }); this.fanBlow(t);
+    for (const e of hits) this.damage(e, dmg, true);   // pierce: armor doesn't matter
+    if (!this.goldBuff) this.wearTower(t, 1);
+  }
+
+  // ---------- Chocolate Shelf: only fires along its own row / column; a chocolate spike erupts on every tile of the lane, one after another ----------
+  chocoLen(t) { return Math.max(1, Math.floor(this.stat(t, 'range') + 0.25)); }
+  chocoFire(t, inRange, dmg) {
+    const def = ITEMS.choco, L = this.chocoLen(t), dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]], score = [0, 0, 0, 0];
+    for (const e of inRange) {
+      const dx = e.x - t.x, dy = e.y - t.y;
+      for (let i = 0; i < 4; i++) {
+        const [ox, oy] = dirs[i], along = dx * ox + dy * oy, side = Math.abs(dx * oy - dy * ox);
+        if (along > 0.3 && along <= L + 0.5 && side <= 0.55) score[i] += 1 + 0.001 / (1 + this.progress(e));   // the lane with the most burglars wins
+      }
+    }
+    let bi = -1, bs = 0; for (let i = 0; i < 4; i++) if (score[i] > bs) { bs = score[i]; bi = i; }
+    if (bi < 0 || this.spikes.length > 60) { if (t.facing !== undefined) t.angle = t.facing; return false; }   // nobody on its lane: stay quiet
+    const [ox, oy] = dirs[bi]; let n = 0;
+    t.angle = Math.atan2(ox, oy);
+    for (let k = 1; k <= L; k++) {
+      const x = t.x + ox * k, y = t.y + oy * k;
+      if (x < 0 || y < 0 || x >= COLS || y >= ROWS) break;
+      const b = this.blocked[idx(x, y)];
+      if (b === 1) break;      // a wall ends the lane
+      if (b !== 0) continue;   // shelves / machines: nobody walks there, so the chocolate skips them
+      this.spikes.push({ id: this.nextId++, kind: 'spike', x, y, k, dx: ox, dy: oy, delay: (k - 1) * def.stagger, age: 0, life: def.spikeLife, max: def.spikeLife, up: false, dmg, level: t.level, hit: new Set() });
+      n++;
+    }
+    if (!n) return false;
+    this.emit('shoot', { tower: t });
+    return true;
+  }
+  stepSpikes(dt) {
+    const def = ITEMS.choco;
+    for (const s of this.spikes) {
+      if (s.delay > 0) { s.delay -= dt; if (s.delay > 0) continue; }
+      if (!s.up) { s.up = true; this.emit('spikeUp', { spike: s }); }
+      s.age += dt;
+      if (s.age <= s.max * 0.75) for (const e of this.enemies) {   // anyone on the tile while the spike is up: damage + a 0.5 s slow (once per spike)
+        if (e.dead || s.hit.has(e.id) || e.x < -0.5 || e.y < -0.5 || e.x > COLS - 0.5 || e.y > ROWS - 0.5) continue;
+        if (Math.abs(e.x - s.x) > 0.6 || Math.abs(e.y - s.y) > 0.6) continue;
+        s.hit.add(e.id); this.damage(e, s.dmg);
+        if (!e.dead) this.chill(e, Math.min(0.85, def.slow + this.mods.slow), def.slowTime);
+        this.emit('spikeHit', { x: e.x, y: e.y });
+      }
+      if (s.age >= s.max) s.done = true;
+    }
+    this.spikes = this.spikes.filter(s => !s.done);
+  }
+  // ---------- Electric Fan Bundle: support. When a machine inside its 5x5 area fires, the fans blow on it and it runs faster for a moment ----------
+  fanBlow(t) {
+    if (t.type === 'fan') return;
+    const def = ITEMS.fan;
+    for (const f of this.towers) {
+      if (f.type !== 'fan' || f.broken || f === t) continue;
+      if (Math.abs(f.x - t.x) > def.area || Math.abs(f.y - t.y) > def.area) continue;   // 5x5: two tiles each side of the fan
+      const mul = 1 + (def.boostRate - 1) * (1 + 0.25 * (f.level - 1)) * (this.mods.rate.fan || 1);
+      t.fanMul = t.fanT > 0 ? Math.max(t.fanMul || 1, mul) : mul;   // several fans do not stack: the strongest one wins
+      t.fanT = def.boostTime;
+      f.blowAng = Math.atan2(t.x - f.x, t.y - f.y); f.blowT = 0.8;
+      if (!(f.blowCd > 0)) {
+        f.blowCd = 0.35;
+        if (!this.goldBuff) this.wearTower(f, 0.25);
+        this.emit('fanBlow', { fan: f, tower: t });
+      }
+    }
+  }
+
   stepRolls(dt) {
     const def = ITEMS.tissue;
     for (const r of this.rolls) {
@@ -2805,13 +3063,18 @@ export class Game {
         }
         continue;
       }
+      if (t.fanT > 0) t.fanT -= dt; if (t.blowT > 0) t.blowT -= dt; if (t.blowCd > 0) t.blowCd -= dt;
+      if (t.type === 'fan') continue;                      // Electric Fan Bundle: support only, it blows on its neighbours (see fanBlow)
+      const fm = t.fanT > 0 ? (t.fanMul || 1) : 1;         // blown on by a fan: this machine runs faster
       if (t.type === 'soda') {   // Soda Fizz: random rapid-fire frenzy, then it overheats and has to cool down
         if (t.heat > 0) { t.heat -= dt; if (t.heat <= 0) { t.heat = 0; this.emit('cooled', { tower: t }); } continue; }
         if (t.rapid > 0) { t.rapid -= dt; if (t.rapid <= 0) { t.rapid = 0; t.heat = SODA_HEAT_TIME; this.emit('overheat', { tower: t }); continue; } }
       }
+      if (t.type === 'bread') { this.stepBread(t, dt * gbRate * fm); continue; }      // orbiting loaves: no cooldown, they just keep spinning while someone is in the area
+      if (t.type === 'glasses') { this.stepGlasses(t, dt * gbRate * fm); continue; }  // charge -> laser -> rest
       if (t.coffeeT > 0) t.coffeeT = Math.max(0, t.coffeeT - dt);
-      t.cd -= dt * gbRate * (t.coffeeT > 0 ? ITEMS.coffee.buffRate : 1);
-      if (t.cd <= 0) { if (this.towerFire(t)) { t.cd = 1 / this.stat(t, 'rate') / (t.rapid > 0 ? SODA_RAPID_MUL : 1); if (!this.goldBuff) this.wearTower(t, t.rapid > 0 ? 0.45 : 1); } else t.cd = 0.1; }
+      t.cd -= dt * gbRate * fm * (t.coffeeT > 0 ? ITEMS.coffee.buffRate : 1);
+      if (t.cd <= 0) { if (this.towerFire(t)) { this.fanBlow(t); t.cd = 1 / this.stat(t, 'rate') / (t.rapid > 0 ? SODA_RAPID_MUL : 1); if (!this.goldBuff) this.wearTower(t, t.rapid > 0 ? 0.45 : 1); } else t.cd = 0.1; }
     }
     // projectiles
     for (const p of this.projectiles) {
@@ -2832,7 +3095,7 @@ export class Game {
       else p.h = 0.8 + Math.sin(prog * Math.PI) * (p.kind === 'soda' ? 0.18 : 0.6);
     }
     this.projectiles = this.projectiles.filter(p => !p.done);
-    this.stepDonuts(dt); this.stepFlyDoors(dt); this.stepRolls(dt); this.stepEggs(dt); this.stepNoodleCups(dt); this.stepBoxes(dt);
+    this.stepDonuts(dt); this.stepFlyDoors(dt); this.stepRolls(dt); this.stepSpikes(dt); this.stepEggs(dt); this.stepNoodleCups(dt); this.stepBoxes(dt);
     // sauce puddles keep burglars burning; bombs on the floor count down
     this.stepFoeFires(dt); this.stepTornados(dt); this.stepRobTornados(dt);
     for (const f of this.fires) {
@@ -2852,7 +3115,7 @@ export class Game {
       z.t -= dt;
       for (const e of this.enemies) {
         if (e.dead) continue;
-        if (z.kind === 'frost' ? (Math.abs(e.x - z.x) > z.half || Math.abs(e.y - z.y) > z.half) : Math.hypot(e.x - z.x, e.y - z.y) > z.r) continue;
+        if (z.kind === 'frost' || z.kind === 'water' ? (Math.abs(e.x - z.x) > z.half || Math.abs(e.y - z.y) > z.half) : Math.hypot(e.x - z.x, e.y - z.y) > z.r) continue;
         this.chill(e, z.slow, 0.3);
         if (z.kind === 'cola' || z.kind === 'gold') this.drench(e, z.soak, 0.5);
       }
@@ -3292,7 +3555,7 @@ export class Game {
     this.kills = s.kills; this.served = s.served; this.sales = s.sales; this.rerolls = s.rerolls;
     this.unlocked = new Set(s.unlocked); this.mods = c(s.mods); this.perma = c(s.perma || []); this.nextId = Math.max(this.nextId, s.nextId);
     {   // saves made before the Bubblegum / Cola / ATM machines don't have their modifiers yet
-      const m = this.mods, one = { cans: 1, sauce: 1, soda: 1, micro: 1, hotdog: 1, fridge: 1, gum: 1, cola: 1, atm: 1, water: 1, donut: 1, cereal: 1, tissue: 1, coffee: 1, noodle: 1, eggtray: 1 };
+      const m = this.mods, one = { cans: 1, sauce: 1, soda: 1, micro: 1, hotdog: 1, fridge: 1, gum: 1, cola: 1, atm: 1, water: 1, donut: 1, cereal: 1, tissue: 1, coffee: 1, noodle: 1, eggtray: 1, bread: 1, glasses: 1, choco: 1, fan: 1 };
       m.dmg = { ...one, ...m.dmg }; m.rate = { ...one, ...m.rate };
       for (const [k, v] of Object.entries({ gumExtra: 0, push: 1, soak: 1, swirlTime: 1, swirlDmg: 1, fruitDmg: 1, statueRate: 1, waterExtra: 0, waterR: 1, donutExtra: 0, boxLife: 0, boxHp: 1, projExtra: 0 })) if (m[k] === undefined) m[k] = v;
     }
@@ -3301,7 +3564,7 @@ export class Game {
     this.blocked = new Uint8Array(COLS * ROWS);
     for (const sh of this.shelves) for (const [cx, cy] of this.cellsOf(sh)) this.blocked[idx(cx, cy)] = 3;
     for (const t of this.towers) this.blocked[idx(t.x, t.y)] = 2;
-    this.enemies = []; this.projectiles = []; this.fires = []; this.bombs = []; this.smokes = []; this.ice = []; this.zones = []; this.swirls = []; this.skills = []; this.fruits = []; this.donuts = []; this.flyDoors = []; this.rolls = []; this.eggs = []; this.noodleCups = []; this.tornados = []; this.customers = []; this.walkers = [];
+    this.enemies = []; this.projectiles = []; this.fires = []; this.bombs = []; this.smokes = []; this.ice = []; this.zones = []; this.swirls = []; this.skills = []; this.fruits = []; this.donuts = []; this.flyDoors = []; this.rolls = []; this.spikes = []; this.eggs = []; this.noodleCups = []; this.tornados = []; this.customers = []; this.walkers = [];
     this.spawnQueue = []; this.gapT = 0; this.subWave = 1; this.subWaves = 1; this.dayQueue = []; this.waveTime = 0; this.dayTime = 0; this.waveTotal = 0; this.nightIn = 0; this.raid = null; this.robTornados = [];
     this.phase = s.phase; this.daySnap = null;
     this.choices = (s.choices || []).map(k => { const [id, r] = String(k).split(':'); const p = PERMA.find(u => u.id === id); if (p) return p; const d = UPGRADES.find(u => u.id === id); return d ? makeCard(d, RARITY_MUL[r] ? r : 'uncommon') : null; }).filter(Boolean);
@@ -3315,7 +3578,7 @@ export class Game {
     if (this.phase !== 'lost') return false;
     if (this.daySnap) this.restore(this.daySnap, { retry: true });
     else {
-      this.enemies = []; this.projectiles = []; this.fires = []; this.bombs = []; this.smokes = []; this.ice = []; this.zones = []; this.swirls = []; this.skills = []; this.fruits = []; this.donuts = []; this.flyDoors = []; this.rolls = []; this.eggs = []; this.noodleCups = []; this.tornados = []; this.customers = []; this.walkers = [];
+      this.enemies = []; this.projectiles = []; this.fires = []; this.bombs = []; this.smokes = []; this.ice = []; this.zones = []; this.swirls = []; this.skills = []; this.fruits = []; this.donuts = []; this.flyDoors = []; this.rolls = []; this.spikes = []; this.eggs = []; this.noodleCups = []; this.tornados = []; this.customers = []; this.walkers = [];
       this.spawnQueue = []; this.gapT = 0; this.subWave = 1; this.subWaves = 1; this.dayQueue = []; this.waveTime = 0; this.dayTime = 0; this.phase = 'prep'; this.raid = null; this.robTornados = [];
     }
     this.lives = this.maxLives;

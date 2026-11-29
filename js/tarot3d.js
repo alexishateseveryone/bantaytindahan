@@ -238,10 +238,10 @@ export function createTarotStage() {
     const c = live.find(k => k.body === hits[0].object); const lp = c.g.worldToLocal(hits[0].point.clone()); lx = lp.x / (CW / 2); ly = lp.y / (CH / 2);
     return c;
   }
-  function onMove(e) { if (busy) return; const c = pick(e); hover = c ? c.i : -1; cards.forEach(k => { if (k.i === hover) { k.tx = clamp(lx, -1, 1); k.ty = clamp(ly, -1, 1); } }); overlay.style.cursor = c ? 'pointer' : 'default'; }
+  function onMove(e) { if (busy || hooks.hover === false) return; const c = pick(e); hover = c ? c.i : -1; cards.forEach(k => { if (k.i === hover) { k.tx = clamp(lx, -1, 1); k.ty = clamp(ly, -1, 1); } }); overlay.style.cursor = c ? 'pointer' : 'default'; }
   function onLeave() { hover = -1; }
   function onClick(e) {
-    if (busy) return; const c = pick(e); if (!c) return;
+    if (busy || hooks.pick === false) return; const c = pick(e); if (!c) return;
     if (!c.up) { startFlip(c); return; }
     if (performance.now() - c.upAt < 400 || c.flipT >= 0 && c.flipT < FLIP) return;
     busy = true; hooks.onPick && hooks.onPick(c.def.id);
@@ -266,7 +266,7 @@ export function createTarotStage() {
       if (c.flipT >= 0) c.flipT = Math.min(FLIP, c.flipT + dt);
       const f = c.flipT < 0 ? 0 : easeOut(c.flipT / FLIP);
       if (c.state === 'live') {
-        const h = hover === c.i && c.flipT >= FLIP * 0.7 && !busy ? 1 : 0; c.hov += (h - c.hov) * Math.min(1, dt * 14);
+        const h = hover === c.i && c.flipT >= FLIP * 0.7 && !busy && hooks.hover !== false ? 1 : 0; c.hov += (h - c.hov) * Math.min(1, dt * 14);
         const bob = Math.sin(t * 1.6 + c.i) * 0.03;
         const lift = Math.sin(Math.PI * f) * 0.8;
         g.position.set(s.x, s.y + c.hov * 0.35 + bob, s.z + lift + c.hov * 1.1);
