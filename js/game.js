@@ -32,6 +32,7 @@ export const UNIT_COST = 2;       // price to restock one good
 export const TOWER_HP = 70;         // turrets can be bombed / rammed to pieces
 export const DOOR_DMG = 140, DOOR_RANGE = 8.5, DOOR_SPEED = 10;   // Door Robber's thrown door: one-shots most items, flies out and comes back
 export const SODA_RAPID_CHANCE = 0.14, SODA_RAPID_TIME = 2.4, SODA_RAPID_MUL = 3.6, SODA_HEAT_TIME = 3.4;   // Soda Fizz: sometimes goes into a rapid-fire frenzy, then overheats
+export const RAIN_BOMB_MUL = 0.4;   // Bomb Expert's bomb rain (barrage + entrance): each bomb does this fraction of a normal bomb's damage
 export const BOMB_DMG = 30, BOMB_RADIUS = 1.1, BOMB_FUSE = 1.0, DASH_DMG = 22;
 export const MOLO_TIME = 2.6;          // seconds a molotov fire patch lasts (longer when it feeds on an item)
 export const FIRE_ITEM_DPS = 2.5;       // damage per second a burning shelf / machine takes
@@ -65,9 +66,9 @@ export const BOSS_INFO = {
 };
 export const BOSS_START = 20, BOSS_EVERY = 10;   // the first boss night, and then a boss night every this many days
 export const bossForDay = n => (n >= BOSS_START && (n - BOSS_START) % BOSS_EVERY === 0) ? BOSS_ORDER[((n - BOSS_START) / BOSS_EVERY) % BOSS_ORDER.length] : null;
-// ---------- RAIDS: from day 15 every 5th night opens with a raid BEFORE the normal burglars come. They rotate: moto -> fire -> tornado -> incident, then it starts over ----------
+// ---------- RAIDS: day 15, 25, 35, 45 ... (every 10th day, the days between the boss nights 20, 30, 40) open with a raid BEFORE the normal burglars come. They rotate: moto -> fire -> tornado -> incident, then it starts over ----------
 // (on a boss night the raid comes first and the boss follows in the last wave. Set RAID_ON_BOSS_DAYS = false to skip the raid on those nights)
-export const RAID_START = 15, RAID_EVERY = 5, RAID_ON_BOSS_DAYS = true;
+export const RAID_START = 15, RAID_EVERY = 10, RAID_ON_BOSS_DAYS = false;   // boss nights (20, 30, 40 ...) are boss only: a raid never shares a night with a boss
 export const RAID_ORDER = ['moto', 'fire', 'tornado', 'incident'];
 export const RAID_INFO = {
   moto:     { title: 'MOTO RAID',        sub: '10 motor robbers ride in, one after another', icon: '🏍️' },
@@ -75,7 +76,7 @@ export const RAID_INFO = {
   tornado:  { title: 'ROBBER TORNADO',   sub: 'A twister of 20 robbers wrecks items, then scatters them across the room', icon: '🌪️' },
   incident: { title: 'ROBBER INCIDENT',  sub: '10 bat robbers go on a rampage: stuns and blockers do not stop them', icon: '⚾' },
 };
-export const raidForDay = n => (n >= RAID_START && n % RAID_EVERY === 0 && (RAID_ON_BOSS_DAYS || !bossForDay(n))) ? RAID_ORDER[((n - RAID_START) / RAID_EVERY) % RAID_ORDER.length] : null;
+export const raidForDay = n => (n >= RAID_START && (n - RAID_START) % RAID_EVERY === 0 && (RAID_ON_BOSS_DAYS || !bossForDay(n))) ? RAID_ORDER[((n - RAID_START) / RAID_EVERY) % RAID_ORDER.length] : null;
 export const RAID_MOTOS = 10, RAID_MOTO_GAP = 0.9;          // moto raid: this many motor bandits, one every GAP seconds
 export const RAID_BATS = 10, RAID_BAT_GAP = 0.8;            // robber incident: this many rampaging bat robbers
 export const RAID_FIRE_STEP = 0.1, RAID_FIRE_TIME = 4.5, RAID_FIRE_MUL = 3;   // fire incident: seconds per ring of tiles the wave of fire moves, how long a tile burns, how hot it burns items
@@ -2004,7 +2005,7 @@ export class Game {
     if (p.kind === 'cereal') { this.cerealLand(p); return; }
     if (p.kind === 'noodle') { this.noodleHit(p); return; }
     if (p.kind === 'sauce') { this.sauceSplash(p.tx, p.ty, p); return; }
-    if (p.kind === 'bomb') { this.plantBomb(p.tx, p.ty); return; }
+    if (p.kind === 'bomb') { this.plantBomb(p.tx, p.ty, p.rain ? RAIN_BOMB_MUL : 1); return; }
     if (p.kind === 'molo') { this.molotovFire(p.tx, p.ty, 2); return; }
     if (p.kind === 'ice') { this.iceBurst(p.tx, p.ty, p); return; }
     if (p.kind === 'hotdog') { this.hotdogHit(p); return; }
@@ -2039,23 +2040,23 @@ export class Game {
   }
 
   // ---------- Night tricks: bombs and dashes ----------
-  plantBomb(x, y) {
-    this.bombs.push({ id: this.nextId++, x, y, t: BOMB_FUSE, max: BOMB_FUSE, r: BOMB_RADIUS });
+  plantBomb(x, y, mul = 1) {
+    this.bombs.push({ id: this.nextId++, x, y, t: BOMB_FUSE, max: BOMB_FUSE, r: BOMB_RADIUS, mul });
     this.emit('bombLand', { x, y });
   }
   explode(b) {
-    for (const t of [...this.towers]) if (t.kind === 'tower' && Math.hypot(t.x - b.x, t.y - b.y) <= b.r + 0.3) this.hurtTower(t, BOMB_DMG);
+    for (const t of [...this.towers]) if (t.kind === 'tower' && Math.hypot(t.x - b.x, t.y - b.y) <= b.r + 0.3) this.hurtTower(t, BOMB_DMG * (b.mul ?? 1));
     for (const s of [...this.shelves]) {
       if (this.shelfNear(s, b.x, b.y) > b.r + 0.3) continue;
-      s.hp -= BOMB_DMG; s.hit = 0.3;
+      s.hp -= BOMB_DMG * (b.mul ?? 1); s.hit = 0.3;
       if (s.hp <= 0) this.breakShelf(s);
     }
     for (const tr of [...this.traps]) if (Math.hypot(tr.x - b.x, tr.y - b.y) <= b.r) { this.traps = this.traps.filter(x => x !== tr); this.emit('trapGone', { trap: tr }); }
     this.emit('explode', { x: b.x, y: b.y, r: b.r });
   }
-  throwBomb(e, tx, ty, delay = 0) {
+  throwBomb(e, tx, ty, delay = 0, rain = false) {
     const d0 = Math.max(0.5, Math.hypot(tx - e.x, ty - e.y));
-    this.projectiles.push({ id: this.nextId++, kind: 'bomb', lob: true, arc: 1.4, x: e.x, y: e.y, h: 0.9, h0: 0.9, sx: e.x, sy: e.y, d0, target: null, tx, ty, speed: 4.2, dmg: 0, level: 1, dx: 0, dy: 0, delay });
+    this.projectiles.push({ id: this.nextId++, kind: 'bomb', lob: true, arc: 1.4, x: e.x, y: e.y, h: 0.9, h0: 0.9, sx: e.x, sy: e.y, d0, target: null, tx, ty, speed: 4.2, dmg: 0, level: 1, dx: 0, dy: 0, delay, rain });
     this.emit('throw', { enemy: e });
   }
   // Bomb Expert barrage: 3 bombs thrown one after another at RANDOM machines / shelves anywhere in the shop
@@ -2065,7 +2066,7 @@ export class Game {
     for (let i = items.length - 1; i > 0; i--) { const j = Math.floor(this.rng() * (i + 1)); [items[i], items[j]] = [items[j], items[i]]; }
     for (let i = 0; i < n; i++) {
       const it = items[i % items.length];
-      this.throwBomb(e, it.x + (this.rng() - 0.5) * 0.5, it.y + (this.rng() - 0.5) * 0.5, i * 0.3);
+      this.throwBomb(e, it.x + (this.rng() - 0.5) * 0.5, it.y + (this.rng() - 0.5) * 0.5, i * 0.3, true);
     }
     this.emit('barrage', { enemy: e, n });
   }
@@ -2089,7 +2090,7 @@ export class Game {
     return out;
   }
   // size = patch width in cells (2 = 2x2, 3 = 3x3). If it lands on an item it feeds on it: one size bigger, hotter and longer.
-  molotovFire(x, y, size, fixed = false) {   // fixed: stay exactly this size (the burst when a Molotov robber dies)
+  molotovFire(x, y, size, fixed = false, quiet = false) {   // fixed: stay exactly this size (the burst when a Molotov robber dies). quiet: no explosion effect (flames creeping over to a neighbour)
     const snap = sz => sz % 2 === 1 ? [Math.round(x), Math.round(y)] : [Math.floor(x) + 0.5, Math.floor(y) + 0.5];
     let [cx, cy] = snap(size), items = this.fireItems(cx, cy, size / 2);
     const fueled = items.length > 0;
@@ -2098,7 +2099,7 @@ export class Game {
       this.fires.push({ id: this.nextId++, x: cx, y: cy, r: size / 2, half: size / 2, size, foe: true, fueled, t: MOLO_TIME * (fueled ? 1.2 : 1), max: MOLO_TIME * (fueled ? 1.2 : 1), dps: 0, tick: 0 });
     }
     for (const it of items) this.igniteItem(it, fueled ? 1.3 : 1);
-    this.emit('molotovSplash', { x: cx, y: cy, r: size / 2, size, fueled });
+    if (!quiet) this.emit('molotovSplash', { x: cx, y: cy, r: size / 2, size, fueled });
   }
   igniteItem(it, mul) { it.burning = 1.5; it.burnMul = Math.max(it.burnMul || 1, mul); }
   burnItem(it) {
@@ -2123,7 +2124,7 @@ export class Game {
       it.bt -= 0.5; this.burnItem(it);
       if (this.rng() < 0.07 * (it.burnMul || 1)) {
         const [ox, oy] = NB[Math.floor(this.rng() * 4)], nx = it.x + ox, ny = it.y + oy;
-        if (nx >= 0 && ny >= 0 && nx < COLS && ny < ROWS && !this.reserved(nx, ny)) this.molotovFire(nx, ny, 2);
+        if (nx >= 0 && ny >= 0 && nx < COLS && ny < ROWS && !this.reserved(nx, ny)) this.molotovFire(nx, ny, 2, true, true);   // creeping fire: always 2x2, never grows, no explosion
       }
     }
   }
@@ -2394,7 +2395,7 @@ export class Game {
     for (let i = items.length - 1; i > 0; i--) { const j = Math.floor(this.rng() * (i + 1)); [items[i], items[j]] = [items[j], items[i]]; }
     for (let i = 0; i < ENT_BOMBS; i++) {
       const it = items[i % items.length];
-      this.throwBomb(e, it.x + (this.rng() - 0.5) * 0.6, it.y + (this.rng() - 0.5) * 0.6, i * 0.22);
+      this.throwBomb(e, it.x + (this.rng() - 0.5) * 0.6, it.y + (this.rng() - 0.5) * 0.6, i * 0.22, true);
     }
     this.emit('barrage', { enemy: e, n: ENT_BOMBS });
   }
