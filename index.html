@@ -363,10 +363,48 @@
   #dock { position:absolute; }
   #dock #rcToggle { position:absolute; right:0; bottom:calc(100% + 10px); display:flex; align-items:center; justify-content:center; gap:.4em; font-size:1em; padding:.6em 1em; border-radius:.9em; white-space:nowrap; --c:rgba(34,24,18,.9); background:rgba(34,24,18,.9); color:#fff; }
   #dock #rcToggle img { width:1.3em; height:1.3em; }
-  #dock #rcToggle.on { background:#ffc233 !important; color:#5a3a00; }
+  #dock #rcToggle { transition:opacity .25s ease .22s, transform .35s cubic-bezier(.34,1.56,.64,1) .22s, visibility 0s linear .22s, filter .15s; }
+  /* only visible while the card is hidden */
+  #dock #rcToggle.on { opacity:0; visibility:hidden; pointer-events:none; transform:translateX(24px) scale(.85); transition:opacity .15s ease, transform .2s ease, visibility 0s linear .2s; }
+
+  /* ---- splash: the studio name, shown over the loading screen. It is NOT a full-screen layer any more: the loading screen is already black, so the splash is just small text (a full-screen fixed layer fading out mid-load is what upset the iPad status bar) ---- */
+  @font-face { font-family:'Matcha'; src:url('./assets/font/matcha.ttf') format('truetype'); font-display:block; }
+  #splash { position:fixed; left:0; right:0; top:50%; height:0; z-index:2147483000; pointer-events:none; text-align:center; display:flex; align-items:center; justify-content:center; -webkit-user-select:none; user-select:none; transition:opacity .7s ease; }
+  #splash.out { opacity:0; }
+  #splash span { font-family:'Matcha', 'Fredoka', system-ui, sans-serif; font-size:clamp(30px, 7vw, 72px); line-height:1.1; letter-spacing:.06em; color:#fff; opacity:0; transform:scale(.94); transition:opacity .8s ease, transform .9s cubic-bezier(.2,.9,.3,1.1); }
+  #splash.in span { opacity:1; transform:none; }
+  #splash.tapped span { text-shadow:0 3px 0 rgba(0,0,0,.85), 0 0 22px rgba(0,0,0,.95); }
+  #splash .hint { position:fixed; right:max(18px, env(safe-area-inset-right)); bottom:max(18px, env(safe-area-inset-bottom)); width:clamp(22px,3.4vw,32px); height:clamp(22px,3.4vw,32px); color:#cfc4b2; opacity:0; transition:opacity .6s ease 1.1s; transform:none; }
+  #splash .hint svg { display:block; width:100%; height:100%; }
+  #splash.tapped .hint { opacity:0 !important; animation:none !important; transition:opacity .3s ease 0s; }
+  #splash.in .hint { opacity:1; animation:splashNudge 1.3s ease-in-out 1.7s infinite; }
+  @keyframes splashNudge { 0%,100% { transform:translateX(0); opacity:1; } 50% { transform:translateX(6px); opacity:.45; } }
 </style>
 </head>
 <body>
+<div id="splash" role="button" tabindex="0" aria-label="Continue"><span>Superioaj Games</span><span class="hint" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"/></svg></span></div>
+<script>
+  // splash: fade the name in (waits for the font, max 1.5 s) and WAIT for a tap / click / key.
+  // The tap starts the loading screen (it listens for 'splashtap'); the black turns see-through but the name stays until the loading is halfway ('loadinghalf').
+  (function () {
+    var s = document.getElementById('splash'), shown = false, tapped = false, gone = false;
+    function show() { if (shown) return; shown = true; requestAnimationFrame(function () { s.classList.add('in'); }); }
+    function fade() { if (gone) return; gone = true; s.classList.add('out'); setTimeout(function () { s.remove(); }, 800); }
+    function tap() {
+      if (tapped) return; tapped = true; window.__splashTapped = true; show();
+      s.classList.add('tapped');
+      window.dispatchEvent(new Event('splashtap'));
+      window.addEventListener('loadinghalf', fade, { once: true });
+      window.addEventListener('loadingdone', fade, { once: true });
+      setTimeout(fade, 15000);   // failsafe: never keep the name on screen forever
+    }
+    window.addEventListener('click', tap);
+    window.addEventListener('touchend', tap, { passive: true });
+    window.addEventListener('keydown', tap, { once: true });
+    try { document.fonts.load("1em Matcha").then(show, show); } catch (e) { show(); }
+    setTimeout(show, 1500);
+  })();
+</script>
 <div id="app">
   <div id="stage">
     <canvas id="view"></canvas><div id="floats"></div><div id="banner"></div>
