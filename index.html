@@ -14,24 +14,35 @@
 <link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="./assets/icons/icon-192.png">
 <style>html,body{background:#000}</style><script>
-  // iPad/iPhone home-screen app glitch (iOS 26): the page is sometimes laid out BELOW the status bar (safe-area-inset-top = 0) while 100vh is still the full screen,
-  // so the bottom of the game falls off the screen. In that state only, size the game to the real visible area (innerHeight, what view.js draws with).
-  // Normal state (inset > 0, or innerHeight == 100vh): nothing changes, the game keeps using 100vh.
+  // FIT: size the whole game to the area that is REALLY visible, and always write it to --app-w / --app-h (px).
+  // iPad / iPhone home-screen apps sometimes report a 100vh (and sometimes even innerHeight) that is taller than the window that is drawn,
+  // which pushed the bottom of the game (dock, OPEN STORE) under a black strip. The smallest of the browser's own measurements wins.
+  // Last resort: open the game once with ?trim=30 (any number of px) to cut that much off the bottom for good; ?trim=0 turns it off.
   (function () {
-    var root = document.documentElement, probe = null;
-    var standalone = (window.matchMedia && (matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches)) || navigator.standalone === true;
+    var root = document.documentElement, probe = null, key = '';
+    var trim = 0;
+    try { var q = /[?&]trim=(\d+)/.exec(location.search); if (q) localStorage.setItem('sd-trim', q[1]); trim = parseInt(localStorage.getItem('sd-trim') || '0', 10) || 0; } catch (e) {}
+    function ok(v) { return v > 80 ? v : 1e9; }
     function fit() {
-      if (!probe) { probe = document.createElement('div'); probe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:100vh;padding-top:env(safe-area-inset-top);visibility:hidden;pointer-events:none;box-sizing:content-box'; root.appendChild(probe); }
-      var inset = parseFloat(getComputedStyle(probe).paddingTop) || 0, vh = probe.offsetHeight;
-      // any time the visible area (innerHeight) is shorter than 100vh, the bottom of the game (dock, OPEN STORE) would fall under the black strip: size to what is really visible
-      // (iPad Air 3 / iPadOS 26: this happens even when the safe-area inset is > 0, and also in the API full screen where display-mode is not 'standalone')
-      if (window.innerHeight < vh - 4) { root.style.setProperty('--app-h', window.innerHeight + 'px'); root.style.setProperty('--app-w', window.innerWidth + 'px'); }
-      else { root.style.removeProperty('--app-h'); root.style.removeProperty('--app-w'); }
+      var vv = window.visualViewport, sc = vv && vv.scale ? vv.scale : 1;
+      if (!probe) { probe = document.createElement('div'); probe.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;visibility:hidden;pointer-events:none'; root.appendChild(probe); }
+      var pr = probe.getBoundingClientRect();
+      var h = Math.min(ok(window.innerHeight), ok(vv ? vv.height * sc : 0), ok(pr.height));
+      var w = Math.min(ok(window.innerWidth), ok(vv ? vv.width * sc : 0), ok(pr.width));
+      if (h > 1e8 || w > 1e8) return;
+      h = Math.round(h - trim);
+      w = Math.round(w);
+      var k = w + 'x' + h; if (k === key) return; key = k;
+      root.style.setProperty('--app-w', w + 'px'); root.style.setProperty('--app-h', h + 'px');
+      root.style.setProperty('--ui', Math.max(0.62, Math.min(1, h / 640, w / 1000)).toFixed(3));   // automatic UI scale: grows and shrinks smoothly with the real screen
     }
     function later() { fit(); setTimeout(fit, 150); setTimeout(fit, 600); setTimeout(fit, 1500); }
+    window.__fitApp = fit;
+    fit();
     document.addEventListener('DOMContentLoaded', later);
     ['resize', 'orientationchange', 'pageshow', 'focus', 'splashtap', 'loadinghalf', 'loadingdone', 'fullscreenchange', 'webkitfullscreenchange'].forEach(function (e) { addEventListener(e, later); });
-    if (window.visualViewport) visualViewport.addEventListener('resize', later);
+    if (window.visualViewport) { visualViewport.addEventListener('resize', later); visualViewport.addEventListener('scroll', fit); }
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) later(); });
   })();
 </script><script>
   // keep Android's install prompt event until loadingscreen.js is ready to use it
@@ -47,12 +58,15 @@
     --ink:#fff7e0; --dim:#c9b8a6; --gold:#ffcf4a; --red:#ff5a5f; --green:#5fe3a1; --blue:#6fa8ff;
     --cf:'Fredoka','Baloo 2','Nunito','Varela Round',system-ui,sans-serif;
     --pf:'Press Start 2P','Courier New',monospace; --tf:'VT323','Courier New',monospace;
+    --aw:var(--app-w,100vw); --ah:var(--app-h,100vh); --ui:1;   /* the real visible size of the game: use these instead of vw / vh */
   }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; -webkit-font-smoothing:none; font-smooth:never; }
   /* pinned to the real visible screen (fixed + inset:0 follows the visible area on iPad / iPhone Safari, unlike 100vh) */
   /* locked to the full screen: vw / vh + fixed (avoids the iPadOS black-translucent + height:100% bug that leaves a black bar at the bottom) */
   html, body { position:fixed; top:0; left:0; width:var(--app-w,100vw); height:var(--app-h,100vh); margin:0; padding:0; background:var(--bg); color:var(--ink); overflow:hidden; overscroll-behavior:none;
     font:400 20px/1.05 var(--tf); user-select:none; -webkit-user-select:none; }
+  /* body is the containing block of every position:fixed piece of UI (tray, HUD, Sara, modals...): they all follow the fitted size, not the layout viewport */
+  body { transform:translate(0,0); }
   .off { display:none !important; }
   .pxe { width:1.35em; height:1.35em; image-rendering:pixelated; vertical-align:-.3em; margin:0 .1em; }
 
@@ -77,7 +91,6 @@
   #app { position:fixed; top:0; left:0; width:var(--app-w,100vw); height:var(--app-h,100vh); margin:0; padding:0; }
   #stage { position:relative; width:var(--app-w,100vw); height:var(--app-h,100vh); margin:0; padding:0; overflow:hidden; background:var(--bg); }
   /* a normal Safari tab (not the installed app): 100vh is taller than the visible area there, so follow the real visible area instead */
-  @media (display-mode: browser) { html, body, #app, #stage { width:100%; height:100%; } #view { width:100% !important; height:100% !important; } }
   /* like the old game's #c: the canvas is pinned to the whole screen by CSS and !important beats any pixel size view.js writes on it, so it can never end up shorter than the screen (black bar) */
   #view { display:block; position:fixed !important; top:0 !important; left:0 !important; margin:0; padding:0; width:var(--app-w,100vw) !important; height:var(--app-h,100vh) !important; image-rendering:pixelated; image-rendering:crisp-edges; touch-action:none; }
   #floats { position:absolute; inset:0; pointer-events:none; overflow:hidden; }
@@ -276,7 +289,7 @@
 
   /* ---- 3D swaying logo (replaces the old text title) ---- */
   .title-sr { position:absolute !important; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
-  #logo3d { --lw:min(640px, 86vw, calc(50vh * 669 / 373)); width:var(--lw); height:calc(var(--lw) * 373 / 669); pointer-events:none; }
+  #logo3d { --lw:min(640px, calc(var(--aw) * .86), calc(var(--ah) * .5 * 669 / 373)); width:var(--lw); height:calc(var(--lw) * 373 / 669); pointer-events:none; }
   /* START RUN: the 3D logo spins and shrinks itself, so the title only fades out (no zoom-in) */
   #title.pop { animation:titleOut .5s linear forwards; }
   @keyframes titleOut { 0%, 55% { transform:translateY(-50%); opacity:1; } 100% { transform:translateY(-50%); opacity:0; } }
@@ -297,7 +310,7 @@
     #go { padding:10px 12px; min-width:112px; font-size:14px; border-radius:20px; }
     #skillSlots { gap:6px; }
     #skillSlots .slot { width:50px; height:50px; border-radius:12px; font-size:11px; } #skillSlots .slot img { width:28px; height:28px; }
-    #banner { top:12%; font-size:clamp(16px,4.2vh,24px); }
+    #banner { top:12%; font-size:clamp(16px,calc(var(--ah) * .042),24px); }
     #title .btns { width:min(260px, 60%); } #title .btns .pxb { padding:12px; font-size:15px; }
     #pauseMenu .pbox { gap:10px; } #pauseMenu .pxb { padding:12px; font-size:16px; } #pauseMenu h1 { font-size:32px; margin-bottom:2px; }
     #p-set .sr { padding:8px 12px; } #p-set .sl { font-size:15px; }
@@ -317,7 +330,7 @@
   #dock #restockAll { flex:none; padding:10px 16px; }
   #dock .pxb.sq { width:auto !important; height:auto !important; min-width:52px; padding:0 14px; border-radius:99px; font-size:17px; }
   /* dock scales with the screen: big on PC / iPad, compact on phones so the receipt gets the room */
-  #dock { font-size:clamp(11px, 3.3vh, 18px); gap:.55em !important; bottom:max(8px, env(safe-area-inset-bottom)); }
+  #dock { font-size:clamp(11px, calc(var(--ah) * .033), 18px); gap:.55em !important; bottom:max(8px, env(safe-area-inset-bottom)); }
   #dockTop, #dockBot { gap:.55em !important; }
   #dock #go { font-size:1em !important; padding:.8em 1.2em !important; min-width:0 !important; border-radius:.9em !important; }
   #dock #restockAll { font-size:1em !important; padding:.7em .9em !important; gap:.3em; border-radius:.9em !important; }
@@ -375,7 +388,7 @@
   #go:not(:disabled) .sun { color:#fff; }
 
   /* ---- sandbox button: title screen, bottom right, icon only (same as pressing M) ---- */
-  #sbBtn { position:absolute; z-index:4; right:max(14px, env(safe-area-inset-right)); bottom:max(14px, env(safe-area-inset-bottom)); width:clamp(44px,11vh,60px); height:clamp(44px,11vh,60px); padding:0; display:grid; place-items:center; }
+  #sbBtn { position:absolute; z-index:4; right:max(14px, env(safe-area-inset-right)); bottom:max(14px, env(safe-area-inset-bottom)); width:clamp(44px,calc(var(--ah) * .11),60px); height:clamp(44px,calc(var(--ah) * .11),60px); padding:0; display:grid; place-items:center; }
   #sbBtn svg { width:55%; height:55%; image-rendering:pixelated; }
   #stage:not(.menu) #sbBtn, #title.off ~ #sbBtn, #title.pop ~ #sbBtn, #title.slotsOut ~ #sbBtn { display:none; }
 
@@ -401,6 +414,32 @@
   @keyframes splashNudge { 0%,100% { transform:translateX(0); opacity:1; } 50% { transform:translateX(6px); opacity:.45; } }
   /* the game (title, PLAY, store preview) stays hidden until the loading screen hands over ('loadingdone'): nothing of it can show next to the splash */
   #app { visibility:hidden; } html.ready #app { visibility:visible; }
+
+  /* ================= automatic sizing: one continuous scale (--ui, 1 on a big screen -> .62 on a small phone) set by the fit script from the real visible size.
+     No device breakpoints: every size below is "design px x --ui", so any screen shape gets a proportionally sized UI ================= */
+  html #hud { top:max(calc(10px * var(--ui)), env(safe-area-inset-top)); }
+  html #hudL { gap:calc(3px * var(--ui)); top:max(calc(10px * var(--ui)), env(safe-area-inset-top)); }
+  html #hudL #hour { font-size:calc(30px * var(--ui)); }
+  html #hudL #lives, html #hudL #cash { font-size:calc(22px * var(--ui)); }
+  html #hudL #hour small, html #clock small { font-size:calc(12px * var(--ui)); margin-left:calc(8px * var(--ui)); }
+  html #hud .pxb.sq { width:calc(42px * var(--ui)); height:calc(42px * var(--ui)); font-size:calc(15px * var(--ui)); }
+  html #hud #mute { right:calc(50px * var(--ui)); }
+  html #skillSlots { left:max(calc(12px * var(--ui)), env(safe-area-inset-left)); bottom:max(calc(12px * var(--ui)), env(safe-area-inset-bottom)); gap:calc(8px * var(--ui)); }
+  html #skillSlots .slot { width:calc(64px * var(--ui)); height:calc(64px * var(--ui)); border-radius:calc(14px * var(--ui)); font-size:calc(12px * var(--ui)); }
+  html #skillSlots .slot img { width:calc(36px * var(--ui)); height:calc(36px * var(--ui)); }
+  html #dock { right:max(calc(12px * var(--ui)), env(safe-area-inset-right)); bottom:max(calc(8px * var(--ui)), env(safe-area-inset-bottom)); font-size:max(11px, calc(18px * var(--ui))); }
+  html #sbBtn { right:max(calc(14px * var(--ui)), env(safe-area-inset-right)); bottom:max(calc(14px * var(--ui)), env(safe-area-inset-bottom)); }
+  html #pauseMenu h1 { font-size:calc(52px * var(--ui)); letter-spacing:calc(6px * var(--ui)); }
+  html #pauseMenu .pbox { width:min(calc(300px * var(--ui)), 80%); gap:calc(14px * var(--ui)); }
+  html #pauseMenu .pxb { padding:calc(16px * var(--ui)); font-size:calc(18px * var(--ui)); }
+  html #modal { padding:max(calc(14px * var(--ui)), env(safe-area-inset-top)) max(calc(14px * var(--ui)), env(safe-area-inset-right)) max(calc(14px * var(--ui)), env(safe-area-inset-bottom)) max(calc(14px * var(--ui)), env(safe-area-inset-left)); }
+  html .sheet { padding:calc(22px * var(--ui)); border-radius:calc(32px * var(--ui)); max-width:min(calc(540px * var(--ui) + 60px), 100%); }
+  html .sheet h1 { font-size:calc(24px * var(--ui)); } html .sheet h2 { font-size:calc(20px * var(--ui)); }
+  html .sheet p { font-size:calc(18px * var(--ui)); margin:calc(8px * var(--ui)) 0; } html .sub { font-size:calc(16px * var(--ui)); }
+  html .choice { padding:calc(12px * var(--ui)) calc(16px * var(--ui)); gap:calc(14px * var(--ui)); }
+  html .choice .nm { font-size:calc(16px * var(--ui)); } html .choice .ds { font-size:calc(15px * var(--ui)); }
+  html .row .pxb { padding:calc(14px * var(--ui)); font-size:calc(15px * var(--ui)); }
+  html .float { font-size:calc(17px * var(--ui)); }
 </style>
 </head>
 <body>
