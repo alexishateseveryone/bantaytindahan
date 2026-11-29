@@ -77,13 +77,31 @@ export class View {
 
     // fullscreen pixel pass
     this.rt = new THREE.WebGLRenderTarget(64, 64, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true });
+    this.rt.depthTexture = new THREE.DepthTexture(64, 64, THREE.UnsignedIntType);   // the outline pass reads the scene depth
+    this.rt.depthTexture.minFilter = this.rt.depthTexture.magFilter = THREE.NearestFilter;
+    // second target: the same scene WITHOUT effects (particles, fire, smoke, markers). The outline pass reads edges from this one only, so effects never get outlined
+    this.rtS = new THREE.WebGLRenderTarget(64, 64, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true });
+    this.rtS.depthTexture = new THREE.DepthTexture(64, 64, THREE.UnsignedIntType);
+    this.rtS.depthTexture.minFilter = this.rtS.depthTexture.magFilter = THREE.NearestFilter;
     this.quadMat = new THREE.ShaderMaterial({
-      uniforms: { tex: { value: this.rt.texture }, uvScale: { value: new THREE.Vector2(1, 1) }, res: { value: new THREE.Vector2(64, 64) }, tint: { value: new THREE.Vector3(1, 1, 1) } },
+      uniforms: { tex: { value: this.rt.texture }, depthTex: { value: this.rt.depthTexture }, solidTex: { value: this.rtS.texture }, solidDepth: { value: this.rtS.depthTexture }, texel: { value: new THREE.Vector2(1 / 64, 1 / 64) }, thr: { value: 0.15 }, uvScale: { value: new THREE.Vector2(1, 1) }, res: { value: new THREE.Vector2(64, 64) }, tint: { value: new THREE.Vector3(1, 1, 1) } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-      fragmentShader: `precision mediump float; uniform sampler2D tex; uniform vec2 uvScale; uniform vec3 tint; varying vec2 vUv;
+      fragmentShader: `precision highp float; uniform sampler2D tex; uniform sampler2D depthTex; uniform sampler2D solidTex; uniform sampler2D solidDepth; uniform vec2 uvScale; uniform vec2 texel; uniform float thr; uniform vec3 tint; varying vec2 vUv;
+        float lin(vec2 p){ return 0.1 + texture2D(solidDepth, p).r * 99.9; }   // depth of the effect-free scene, in world units (near 0.1, far 100)
+        float linAll(vec2 p){ return 0.1 + texture2D(depthTex, p).r * 99.9; }  // depth of the full scene (with effects)
+        // rgb = colour of the nearer neighbour (the object this edge belongs to), a = 1 when that neighbour is clearly CLOSER than this pixel (a silhouette edge)
+        // and is not already the dark-blue hull outline of a burglar / customer
+        vec4 edgeAt(vec2 uv, vec2 off, float d0){ vec2 p = uv + off; vec3 nc = texture2D(solidTex, p).rgb; float hull = step(length(nc - vec3(0.0627, 0.1098, 0.3529)), 0.045); return vec4(nc, step(thr, d0 - lin(p)) * (1.0 - hull)); }
         void main(){
           vec3 c = texture2D(tex, vUv * uvScale).rgb * tint;   // day/night colour grade
           c = floor(c * 31.0 + 0.5) / 31.0;                    // 5-bit palette crunch
+          vec2 ouv = vUv * uvScale; float od = lin(ouv);
+          vec4 e1 = edgeAt(ouv, vec2(texel.x, 0.0), od), e2 = edgeAt(ouv, vec2(-texel.x, 0.0), od), e3 = edgeAt(ouv, vec2(0.0, texel.y), od), e4 = edgeAt(ouv, vec2(0.0, -texel.y), od);
+          float cnt = e1.a + e2.a + e3.a + e4.a, oe = min(1.0, cnt);
+          oe *= 1.0 - step(thr, od - linAll(ouv));             // an effect (smoke, fire, sparks...) is drawn in front of this pixel: no outline there
+          vec3 oc = (e1.rgb * e1.a + e2.rgb * e2.a + e3.rgb * e3.a + e4.rgb * e4.a) / max(1.0, cnt) * tint * 0.4;   // the outline is the object's own colour, darkened
+          oc = floor(oc * 31.0 + 0.5) / 31.0;
+          c = mix(c, oc, oe);                                  // clean 1-pixel outline around every solid object
           float v = smoothstep(1.15, 0.35, distance(vUv, vec2(0.5)));
           gl_FragColor = vec4(c * mix(0.78, 1.0, v), 1.0);
         }`,
@@ -143,7 +161,9 @@ export class View {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(w, h, false);
     this.canvas.style.width = w + 'px'; this.canvas.style.height = h + 'px';
-    this.rt.setSize(tw, th);
+    this.rt.setSize(tw, th); this.rtS.setSize(tw, th);
+    for (const r of [this.rt, this.rtS]) if (r.depthTexture) { r.depthTexture.image.width = tw; r.depthTexture.image.height = th; }
+    this.quadMat.uniforms.texel.value.set(1 / tw, 1 / th);
     this.sx = w / (tw * P); this.sy = h / (th * P);
     this.quadMat.uniforms.uvScale.value.set(this.sx, this.sy);
     // frame the store: project the store's bounding box through the isometric camera and fit the ortho frustum around it
@@ -1782,14 +1802,17 @@ export class View {
       } else if (m.popping) { m.popping = false; m.group.scale.set(1, 1, 1); m.group.position.y = 0; }
     });
     sync(g.traps, t => this.at(makeItem(this, t), t), (t, m) => { const s = 0.7 + 0.3 * Math.min(1, t.uses / 12); m.group.scale.setScalar(s); });
-    sync(g.enemies, e => makeEnemy(this, e), (e, m) => this.updEnemy(e, m, time, dt));
-    sync(g.customers, c => makeCustomer(this, c), (c, m) => this.updCustomer(c, m, time, dt));
+    // customers and burglars are drawn at 12 frames per second (stop-motion look): their pose, position and effects refresh 12x a second, with the real time that passed in between
+    const T12 = Math.floor(time * 12), at12 = (o, m, fn) => { m.acc12 = (m.acc12 || 0) + dt; if (m.tick12 === T12) return; m.tick12 = T12; const d = m.acc12; m.acc12 = 0; fn(T12 / 12, d); };
+    sync(g.enemies, e => makeEnemy(this, e), (e, m) => at12(e, m, (t, d) => this.updEnemy(e, m, t, d)));
+    sync(g.customers, c => makeCustomer(this, c), (c, m) => at12(c, m, (t, d) => this.updCustomer(c, m, t, d)));
     sync(g.walkers || [], w => makeCustomer(this, w), (w, m) => {
-      this.updCustomer(w, m, time, dt);
+      at12(w, m, (t, d) => this.updCustomer(w, m, t, d));
       if (!m.fade) { m.fade = []; m.group.traverse(o => { if (o.isMesh && o.material && !Array.isArray(o.material)) { o.material = o.material.clone(); o.material.transparent = true; m.fade.push(o.material); } }); }
       for (const mt of m.fade) mt.opacity = w.a;
     });
-    sync(g.fires, f => this.at(f.foe ? this.makeFoeFire(f) : makeFire(this, f), f), (f, m) => f.foe ? this.animFoeFire(m.group, f, time, dt) : animFire(this, m.group, f, time));
+    const noOl = grp => { grp.userData.noOl = true; return grp; };   // effect groups: left out of the outline pass
+    sync(g.fires, f => noOl(this.at(f.foe ? this.makeFoeFire(f) : makeFire(this, f), f)), (f, m) => f.foe ? this.animFoeFire(m.group, f, time, dt) : animFire(this, m.group, f, time));
     for (const it of [...g.towers.filter(t => t.kind === 'tower'), ...g.shelves]) {   // burning shelves and machines throw flames and smoke
       if (!(it.burning > 0)) continue;
       const c = it.cells || (g.cellsOf ? g.cellsOf(it) : [[it.x, it.y]]);
@@ -1807,10 +1830,10 @@ export class View {
       if (Math.random() < dt * 40) this.puff(d.x, d.y, 0.55, 0xb9b3a4, 0.5, 0.4, 0.35);
       if (Math.random() < dt * 20) this.burst(d.x, d.y, 0.6, 0xc08a50, 1, 0.8, 0.7);
     });
-    sync(g.smokes || [], sm => this.makeSmokeCloud(sm), (sm, m) => this.animSmoke(m.group, sm, time, dt));
-    sync(g.swirls || [], s => this.at(this.makeSwirlModel(), s), (s, m) => { m.group.position.set(wx(s.x), 0, wz(s.y)); this.animSwirl(m.group, s, time); });
-    sync(g.tornados || [], tn => this.at(this.makeTornado(), tn), (tn, m) => { m.group.position.set(wx(tn.x), 0, wz(tn.y)); this.animTornado(m.group, tn, time); });
-    sync(g.robTornados || [], tn => this.at(this.makeRobTornado(), tn), (tn, m) => { m.group.position.set(wx(tn.x), 0, wz(tn.y)); this.animRobTornado(m.group, tn, time); });   // raid: the robber tornado
+    sync(g.smokes || [], sm => noOl(this.makeSmokeCloud(sm)), (sm, m) => this.animSmoke(m.group, sm, time, dt));
+    sync(g.swirls || [], s => noOl(this.at(this.makeSwirlModel(), s)), (s, m) => { m.group.position.set(wx(s.x), 0, wz(s.y)); this.animSwirl(m.group, s, time); });
+    sync(g.tornados || [], tn => noOl(this.at(this.makeTornado(), tn)), (tn, m) => { m.group.position.set(wx(tn.x), 0, wz(tn.y)); this.animTornado(m.group, tn, time); });
+    sync(g.robTornados || [], tn => noOl(this.at(this.makeRobTornado(), tn)), (tn, m) => { m.group.position.set(wx(tn.x), 0, wz(tn.y)); this.animRobTornado(m.group, tn, time); });   // raid: the robber tornado
     sync(g.donuts || [], d => makeProjectile(this, d), (d, m) => {                // boomerang donuts: twirl flat, sprinkle crumbs
       m.group.position.set(wx(d.x), d.h, wz(d.y)); m.group.visible = !(d.delay > 0);
       m.group.userData.spin.rotation.y += dt * 24;
@@ -1984,7 +2007,15 @@ export class View {
     // two-pass: low-res target, then nearest-neighbour upscale
     this.renderer.setRenderTarget(this.rt);
     this.renderer.render(this.scene, this.camera);
+    // second pass: the same scene with the effects hidden (everything loose in the scene, plus fire / smoke / swirl / tornado groups). Its depth + colour feed the outline.
+    { const hid = this._hid || (this._hid = []); hid.length = 0;
+      for (const o of this.scene.children) if (o !== this.stat && o !== this.dyn && !o.isLight && o.visible) { o.visible = false; hid.push(o); }
+      for (const o of this.dyn.children) if (o.userData.noOl && o.visible) { o.visible = false; hid.push(o); }
+      const sm = this.renderer.shadowMap, au = sm.autoUpdate; sm.autoUpdate = false;   // the shadow map from the first pass is reused
+      this.renderer.setRenderTarget(this.rtS); this.renderer.render(this.scene, this.camera);
+      sm.autoUpdate = au; for (const o of hid) o.visible = true; }
     this.renderer.setRenderTarget(null);
+    { const cam = this.camera, texW = (cam.right - cam.left) / (cam.zoom || 1) / Math.max(1, this.rt.width); this.quadMat.uniforms.thr.value = texW * 3 + 0.03; }   // outline threshold follows the zoom (a flat floor never reads as an edge)
     this.renderer.render(this.quadScene, this.quadCam);
   }
 
