@@ -227,7 +227,7 @@ const hasTower = (g, t) => g.towers.some(x => x.type === t);
 // ---------- Rarity: every card is drawn at a random rarity and its strength scales with it (uncommon = the base value) ----------
 export const RARITIES = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
 export const RARITY_MUL = { common: 0.6, uncommon: 1, rare: 1.6, epic: 2.6, legendary: 4 };
-export const RARITY_NAME = { common: 'COMMON', uncommon: 'UNCOMMON', rare: 'RARE', epic: 'EPIC', legendary: 'LEGENDARY' };
+export const RARITY_NAME = { common: 'COMMON', uncommon: 'UNCOMMON', rare: 'RARE', epic: 'EPIC', legendary: 'LEGENDARY', perma: 'KINSENAS' };
 // better rarities get likelier as the days go on (day 1: legendary ~1%, day 30: ~7%)
 export const rarityWeights = n => ({ common: Math.max(20, 62 - n * 1.2), uncommon: 28, rare: Math.min(24, 8 + n * 0.5), epic: Math.min(14, 1.5 + n * 0.35), legendary: Math.min(8, 0.5 + n * 0.2) });
 // a card definition: d(m) is the description, a(g, m) the effect, m the rarity multiplier. from = the first day it can show up (new cards keep joining the pool)
@@ -297,15 +297,20 @@ export const UPGRADES = [
   U('nozzle', '🚿', 'Wide Nozzle', 9, m => `Splash radius +${P(6, m)}%.`, (g, m) => g.mods.splash *= up(6, m), g => hasTower(g, 'soda') || hasTower(g, 'sauce')),
   U('coupons', '✂️', 'Coupon Book', 12, m => `Everything costs ${P(2, m)}% less and customers spend ${P(2, m)}% more.`, (g, m) => { g.mods.cost *= down(2, m); g.mods.shelfPay *= up(2, m); }),
   U('megasale', '🏷️', 'Mega Sale', 10, m => `All machines +${P(3, m)}% damage and ${P(3, m)}% faster fire.`, (g, m) => { g.mods.globalDmg *= up(3, m); g.mods.rateAll *= up(3, m); }),
+  U('gym', '💪', 'Gym Membership', 1, m => `All machine damage +${P(6, m)}%.`, (g, m) => g.mods.globalDmg *= up(6, m)),
+  U('empdisc', '🏷️', 'Employee Discount Card', 1, m => `Everything costs ${P(4, m)}% less.`, (g, m) => g.mods.cost *= down(4, m)),
+  U('suppconn', '📦', 'Supplier Connections', 2, m => `+${extra(m)} card to choose from every morning.`, (g, m) => g.mods.choiceBonus = (g.mods.choiceBonus || 0) + extra(m)),
+  U('retpol', '🔄', 'Return Policy', 2, m => `+${extra(m)} restock reroll${extra(m) > 1 ? 's' : ''}.`, (g, m) => { g.rerolls += extra(m); }),
   U('bank', '🏦', 'Small Business Loan', 14, m => `+${PS(25 * m)} right now.`, (g, m) => g.cash += Math.round(25 * m)),
 ];
 // A drawn card: the definition + a rarity (its numbers and its text follow the rarity)
 export const makeCard = (def, rarity = 'uncommon') => { const m = RARITY_MUL[rarity]; return { id: def.id, icon: def.icon, name: def.name, rarity, desc: def.d(m), apply: g => def.a(g, m) }; };
 export const cardKey = u => u.id + ':' + u.rarity;
 
-// ---------- PERMANENT run cards: the morning after every boss you defeat you draw from these instead. They last for the whole run and are NOT kept in other saves ----------
+// ---------- KINSENAS BONUS SWELDO (permanent run cards): the morning after every boss you defeat you draw from these instead. They last for the whole run and are NOT kept in other saves ----------
 export const isPermaDay = clearedNight => bossForDay(clearedNight) !== null;   // clearedNight = the night that was just survived
 const nShelves = g => g.shelves.filter(s => s.ttl === undefined && (ITEMS[s.type].cap || 0) > 0).length;
+export const KILL_SWELDO_PESO = 30;     // Kill Sweldo card: pesos paid per burglar defeated, after the night
 export const PERMA = [
   { id: 'p_greed', icon: '🤑', name: 'GREED', desc: `Every morning gain ${'₱' + (10 * 64).toLocaleString('en-US')} for every shelf in your store.` },
   { id: 'p_iceRain', icon: '🧊', name: 'Rain of Ice', desc: 'Every 20 defeated burglars, 3 Ice Cube Drops fall on burglars for free.' },
@@ -326,17 +331,19 @@ export const PERMA = [
   { id: 'p_maint', icon: '🔧', name: 'Maintenance Crew', desc: 'Machines wear out 35% slower.', apply: g => g.mods.wear *= 0.65 },
   { id: 'p_inspect', icon: '🧰', name: 'Morning Inspection', desc: 'At the start of every day all machines and shelves are fully repaired and un-worn.' },
   { id: 'p_chain', icon: '💥', name: 'Chain Reaction', desc: 'Every 15 defeated burglars, a shockwave hurts every burglar in the store.' },
+  { id: 'p_killpay', icon: '💸', name: 'Kill Sweldo', desc: `After every night, gain ${'₱' + KILL_SWELDO_PESO} for every burglar you defeated that night.` },
+  { id: 'p_proj', icon: '➕', name: 'Extra Ammo', desc: 'Every machine fires +1 projectile.', apply: g => { g.mods.projExtra = (g.mods.projExtra || 0) + 1; } },
+  { id: 'p_13th', icon: '🎁', name: '13th Month Pay', desc: `Every morning gain ${'₱' + (1500).toLocaleString('en-US')}.` },
   { id: 'p_supplier', icon: '📦', name: 'Supplier Contract', desc: '+1 card to choose from every morning and +1 reroll now.', apply: g => { g.mods.choiceBonus = (g.mods.choiceBonus || 0) + 1; g.rerolls += 1; } },
 ].map(p => ({ perma: true, rarity: 'perma', apply: () => {}, ...p }));
 
-// ---------- Permanent "paycheck" upgrades ----------
-export const META = [
-  { id: 'cash', icon: '💵', name: 'Petty Cash Advance', desc: `+${'₱' + (15 * 64).toLocaleString('en-US')} starting cash / level`, max: 5, cost: l => 20 + l * 20 },
-  { id: 'dmg', icon: '💪', name: 'Gym Membership', desc: '+6% tower damage / level', max: 5, cost: l => 30 + l * 25 },
-  { id: 'disc', icon: '🏷️', name: 'Employee Discount Card', desc: '-4% build costs / level', max: 4, cost: l => 35 + l * 30 },
-  { id: 'choice', icon: '📦', name: 'Supplier Connections', desc: '+1 restock card to choose from', max: 2, cost: l => 80 + l * 90 },
-  { id: 'reroll', icon: '🔄', name: 'Return Policy', desc: '+1 restock reroll / level', max: 3, cost: l => 40 + l * 40 },
-];
+// The old paycheck shop is gone (the export stays empty so older imports don't break). Bonus cards are bought with store cash instead:
+export const META = [];
+// ---------- Bonus cards: pay cash in the morning, open a pile of cards at once, and ALL of them are activated ----------
+export const BONUS_CARDS = {
+  morning:  { id: 'morning',  icon: '🎴', name: 'Open Bonus Card', n: 10, peso: 50000,  desc: 'Opens 10 random morning cards at once and activates every one of them.' },
+  kinsenas: { id: 'kinsenas', icon: '💰', name: 'Kinsenas Bonus Sweldo', n: 5, peso: 100000, desc: 'Opens 5 random permanent Kinsenas cards and activates every one of them.' },
+};
 // Room expansion: every level makes the (square) store 2 tiles wider and taller. Applies to the next new store.
 export const ROOM_UPGRADE = { id: 'room', icon: '📐', name: 'Bigger Starting Store', desc: 'New stores start 2 tiles wider and taller / level (you can also renovate in the build menu)', max: MAX_ROOM, cost: l => 120 + l * 140 };
 // Every machine except the starter ones is a one-time purchase.
@@ -384,10 +391,10 @@ export class Game {
     this.unlocked = new Set(BASE_UNLOCKS); this.nightIn = 0;
     this.mods = {
       dmg: { cans: 1, sauce: 1, soda: 1, micro: 1, hotdog: 1, fridge: 1, gum: 1, cola: 1, atm: 1, water: 1, donut: 1, cereal: 1, tissue: 1, coffee: 1, noodle: 1, eggtray: 1 }, rate: { cans: 1, sauce: 1, soda: 1, micro: 1, hotdog: 1, fridge: 1, gum: 1, cola: 1, atm: 1, water: 1, donut: 1, cereal: 1, tissue: 1, coffee: 1, noodle: 1, eggtray: 1 },
-      waterExtra: 0, waterR: 1, donutExtra: 0, boxLife: 0, boxHp: 1,
+      waterExtra: 0, waterR: 1, donutExtra: 0, boxLife: 0, boxHp: 1, projExtra: 0,
       gumExtra: 0, push: 1, soak: 1, swirlTime: 1, swirlDmg: 1, fruitDmg: 1, statueRate: 1,
-      bounce: 0, ice: 0, rateAll: 1, range: 1, cost: 1 - 0.04 * (meta.disc || 0), cash: 1.365, burn: 1, splash: 1, slow: 0, crit: 0,
-      mopUses: 0, mopStun: 0, globalDmg: 1 + 0.06 * (meta.dmg || 0), shelfPay: 1, crowd: 1, shelfHp: 1, wear: 1, towerHp: 1,
+      bounce: 0, ice: 0, rateAll: 1, range: 1, cost: 1, cash: 1.365, burn: 1, splash: 1, slow: 0, crit: 0,
+      mopUses: 0, mopStun: 0, globalDmg: 1, shelfPay: 1, crowd: 1, shelfHp: 1, wear: 1, towerHp: 1,
     };
     // blocked: 0 free, 1 permanent wall/prop, 2 tower, 3 shelf (breakable by burglars)
     this.blocked = new Uint8Array(COLS * ROWS);
@@ -1197,7 +1204,7 @@ export class Game {
     const n = this.wave + 1;
     this.subWaves = this.nightWaves(n); this.subWave = 1; this.gapT = 0;
     this.spawnQueue = this.makeWave(n, this.subScale(1), this.subWaves === 1);
-    this.waveTotal = this.spawnQueue.length;
+    this.waveTotal = this.spawnQueue.length; this.nightKills = 0;
     this.emit('waveStart', { n, count: this.spawnQueue.length, sub: 1, subs: this.subWaves });
     this.raid = null; const rk = raidForDay(n); if (rk) this.startRaid(rk);   // every 5th night from day 15 opens with a raid
     return true;
@@ -1259,7 +1266,7 @@ export class Game {
 
   kill(e) {
     if (e.dead) return;
-    e.dead = true; this.kills++;
+    e.dead = true; this.kills++; this.nightKills = (this.nightKills || 0) + 1;
     let c = Math.round(e.bounty * this.mods.cash);
     if (this.perma.includes('p_pickpocket')) c += 1;
     if (e.boss && this.perma.includes('p_bossbounty')) c *= 3;
@@ -1336,7 +1343,7 @@ export class Game {
       const mdx = best.tx - best.x, mdy = best.ty - best.y, md = Math.hypot(mdx, mdy);
       if (md > 0.01 && best.stun <= 0) { const mv = Math.min(md, best.speed * (best.slow > 0 ? 1 - best.slowF : 1) * fl); lx += mdx / md * mv; ly += mdy / md * mv; }
       const def = ITEMS.sauce;
-      this.projectiles.push({ id: this.nextId++, kind: 'sauce', lob: true, arc: 1.7, x: t.x, y: t.y, h: 0.95, h0: 0.95, sx: t.x, sy: t.y,
+      for (let pi = 0; pi <= (this.mods.projExtra || 0); pi++) this.projectiles.push({ delay: pi * 0.18, id: this.nextId++, kind: 'sauce', lob: true, arc: 1.7, x: t.x, y: t.y, h: 0.95, h0: 0.95, sx: t.x, sy: t.y,
         d0: Math.max(0.3, Math.hypot(lx - t.x, ly - t.y)), target: null, tx: lx, ty: ly, speed: sp, dmg, level: t.level, dx: 0, dy: 0,
         burnDps: def.burn * this.mods.burn * this.mods.globalDmg * (1 + 0.35 * (t.level - 1)) });
       this.emit('shoot', { tower: t });
@@ -1354,7 +1361,7 @@ export class Game {
     const speed = { cans: 10, gum: 8.5, cola: 11, atm: 8 }[t.type] || 9;
     const H0 = { cans: 0.32, gum: 0.4, cola: 0.5, atm: 0.62 }[t.type] ?? 0.8;   // height of the chute / nozzle / slot the shot comes out of
     const d0 = Math.hypot(best.x - sx, best.y - sy);
-    const n = t.type === 'gum' ? ITEMS.gum.burst + (this.mods.gumExtra || 0) : 1;   // bubblegum: a burst of gumballs, one after another
+    const n = (t.type === 'gum' ? ITEMS.gum.burst + (this.mods.gumExtra || 0) : 1) + (this.mods.projExtra || 0);   // bubblegum: a burst of gumballs, one after another
     for (let i = 0; i < n; i++) {
       this.projectiles.push({ id: this.nextId++, kind: t.type, x: sx, y: sy, h: H0, h0: H0, sx, sy, d0: Math.max(0.3, d0), target: best,
         tx: best.x, ty: best.y, speed, dmg, level: t.level, dx: 0, dy: 0, delay: i * 0.11,
@@ -1373,11 +1380,11 @@ export class Game {
       let lx = best.x, ly = best.y;
       const mdx = best.tx - best.x, mdy = best.ty - best.y, md = Math.hypot(mdx, mdy);
       if (md > 0.01 && best.stun <= 0) { const mv = Math.min(md, best.speed * (best.slow > 0 ? 1 - best.slowF : 1) * fl); lx += mdx / md * mv; ly += mdy / md * mv; }
-      this.projectiles.push({ id: this.nextId++, kind: 'ice', lob: true, arc: 1.5, x: sx, y: sy, h: 0.95, h0: 0.95, sx, sy,
+      for (let pi = 0; pi <= (this.mods.projExtra || 0); pi++) this.projectiles.push({ delay: pi * 0.18, id: this.nextId++, kind: 'ice', lob: true, arc: 1.5, x: sx, y: sy, h: 0.95, h0: 0.95, sx, sy,
         d0: Math.max(0.3, Math.hypot(lx - sx, ly - sy)), target: null, tx: lx, ty: ly, speed: sp, dmg, level: t.level, dx: 0, dy: 0 });
     } else {
       const kind = this.rng() < 0.5 ? 'milk' : 'icecream';
-      this.projectiles.push({ id: this.nextId++, kind, x: sx, y: sy, h: 0.8, h0: 0.8, sx, sy, d0: Math.max(0.3, Math.hypot(best.x - sx, best.y - sy)),
+      for (let pi = 0; pi <= (this.mods.projExtra || 0); pi++) this.projectiles.push({ delay: pi * 0.18, id: this.nextId++, kind, x: sx, y: sy, h: 0.8, h0: 0.8, sx, sy, d0: Math.max(0.3, Math.hypot(best.x - sx, best.y - sy)),
         target: best, tx: best.x, ty: best.y, speed: 9, dmg, level: t.level, dx: 0, dy: 0 });
     }
     this.emit('shoot', { tower: t });
@@ -1778,7 +1785,7 @@ export class Game {
 
   // ---------- Water Dispenser: 3 slow lobbed drops, each one an AoE splash ----------
   waterFire(t, inRange, dmg, sx, sy) {
-    const def = ITEMS.water, n = def.count + this.mods.waterExtra, sp = 4.4;
+    const def = ITEMS.water, n = def.count + this.mods.waterExtra + (this.mods.projExtra || 0), sp = 4.4;
     const sorted = [...inRange].sort((a, b) => this.progress(a) - this.progress(b));
     for (let i = 0; i < n; i++) {
       const e = sorted[i % sorted.length], delay = i * 0.3, fl = Math.hypot(e.x - sx, e.y - sy) / sp + delay;
@@ -1810,7 +1817,7 @@ export class Game {
     return best;
   }
   waterDouse(t, hot, dmg) {
-    const def = ITEMS.water, n = def.count + this.mods.waterExtra, sp = 4.4, f = t.facing || 0;
+    const def = ITEMS.water, n = def.count + this.mods.waterExtra + (this.mods.projExtra || 0), sp = 4.4, f = t.facing || 0;
     const sx = t.x + Math.sin(f) * 0.32, sy = t.y + Math.cos(f) * 0.32;
     t.angle = Math.atan2(hot.x - t.x, hot.y - t.y);
     for (let i = 0; i < n; i++) {
@@ -1835,7 +1842,7 @@ export class Game {
 
   // ---------- Donut Tray: 2 boomerang donuts ----------
   donutFire(t, inRange, dmg, sx, sy) {
-    const def = ITEMS.donut, n = def.count + this.mods.donutExtra;
+    const def = ITEMS.donut, n = def.count + this.mods.donutExtra + (this.mods.projExtra || 0);
     const sorted = [...inRange].sort((a, b) => this.progress(a) - this.progress(b));
     for (let i = 0; i < n; i++) {
       const e = sorted[Math.min(i, sorted.length - 1)];
@@ -2890,8 +2897,10 @@ export class Game {
       if (this.sandbox) { this.phase = 'prep'; this.emit('newDay', { n: this.wave + 1 }); return; }   // dev sandbox: the night just ends, the day counter stays put
       this.wave++;
       const bonus = Math.round((20 + this.wave * 4) * 1.05) * (this.perma.includes('p_nightshift') ? 2 : 1);
-      this.cash += bonus;
-      this.emit('waveClear', { bonus });
+      let pay = bonus;
+      if (this.perma.includes('p_killpay')) pay += (this.nightKills || 0) * KILL_SWELDO_PESO / PESO;   // Kill Sweldo
+      this.cash += pay;
+      this.emit('waveClear', { bonus: pay });
       this.phase = 'restock'; this.rollChoices(); this.emit('restock', {});
     }
   }
@@ -3201,6 +3210,36 @@ export class Game {
     }
     this.choices = out;
   }
+  // ---------- Bonus cards (bought with cash before opening the store) ----------
+  canOpenBonus(kind) {
+    const B = BONUS_CARDS[kind]; if (!B) return { ok: false, reason: '' };
+    if (this.phase !== 'prep') return { ok: false, reason: 'Only before you open the store' };
+    if (!this.sandbox && this.cash * PESO < B.peso) return { ok: false, reason: 'Not enough cash' };
+    if (kind === 'kinsenas' && !PERMA.some(u => !this.perma.includes(u.id))) return { ok: false, reason: 'You already own every Kinsenas card' };
+    return { ok: true, reason: '' };
+  }
+  openBonus(kind) {
+    if (!this.canOpenBonus(kind).ok) return null;
+    const B = BONUS_CARDS[kind], got = [];
+    if (kind === 'kinsenas') {
+      const pool = PERMA.filter(u => !this.perma.includes(u.id));
+      while (got.length < B.n && pool.length) { const u = pool.splice(Math.floor(this.rng() * pool.length), 1)[0]; u.apply(this); this.perma.push(u.id); got.push(u); }
+    } else {
+      const day = this.wave + 1, W = rarityWeights(day), tot = RARITIES.reduce((a, r) => a + W[r], 0);
+      const rollRarity = () => { let r = this.rng() * tot; for (const k of RARITIES) { r -= W[k]; if (r <= 0) return k; } return 'common'; };
+      const pool = UPGRADES.filter(u => (u.from || 1) <= day && (!u.avail || u.avail(this)));
+      if (!pool.length) return null;
+      let bag = [];
+      for (let i = 0; i < B.n; i++) {
+        if (!bag.length) bag = [...pool];   // no repeats until every card has been drawn once
+        const card = makeCard(bag.splice(Math.floor(this.rng() * bag.length), 1)[0], rollRarity());
+        card.apply(this); got.push(card);
+      }
+    }
+    if (!this.sandbox) this.cash -= B.peso / PESO;
+    this.emit('bonusCards', { kind, cards: got });
+    return got;
+  }
   // sandbox: open the card draw on demand. kind = 'random' | a rarity | 'all' (one of each rarity) | 'perma'
   testChoices(kind) {
     const n = 3 + (this.meta.choice || 0) + (this.mods.choiceBonus || 0);
@@ -3213,6 +3252,7 @@ export class Game {
   }
   // permanent cards that act when a new day begins
   permaDayStart() {
+    if (this.perma.includes('p_13th')) { const c = 1500 / PESO; this.cash += c; this.emit('perma', { id: 'p_13th', cash: c }); }
     if (this.perma.includes('p_greed')) { const c = 10 * nShelves(this); if (c > 0) { this.cash += c; this.emit('perma', { id: 'p_greed', cash: c }); } }
     if (this.perma.includes('p_inspect')) {
       for (const t of this.towers) if (t.kind === 'tower') { t.wear = 0; t.hp = t.maxhp; t.warned = false; t.broken = null; }
@@ -3254,7 +3294,7 @@ export class Game {
     {   // saves made before the Bubblegum / Cola / ATM machines don't have their modifiers yet
       const m = this.mods, one = { cans: 1, sauce: 1, soda: 1, micro: 1, hotdog: 1, fridge: 1, gum: 1, cola: 1, atm: 1, water: 1, donut: 1, cereal: 1, tissue: 1, coffee: 1, noodle: 1, eggtray: 1 };
       m.dmg = { ...one, ...m.dmg }; m.rate = { ...one, ...m.rate };
-      for (const [k, v] of Object.entries({ gumExtra: 0, push: 1, soak: 1, swirlTime: 1, swirlDmg: 1, fruitDmg: 1, statueRate: 1, waterExtra: 0, waterR: 1, donutExtra: 0, boxLife: 0, boxHp: 1 })) if (m[k] === undefined) m[k] = v;
+      for (const [k, v] of Object.entries({ gumExtra: 0, push: 1, soak: 1, swirlTime: 1, swirlDmg: 1, fruitDmg: 1, statueRate: 1, waterExtra: 0, waterR: 1, donutExtra: 0, boxLife: 0, boxHp: 1, projExtra: 0 })) if (m[k] === undefined) m[k] = v;
     }
     this.counterSide = s.counterSide; this.doorSide = s.doorSide; this.counterPos = s.counterPos; this.tills = c(s.tills); this.spawns = c(s.spawns);
     this.shelves = c(s.shelves); this.towers = c(s.towers); this.traps = c(s.traps);
