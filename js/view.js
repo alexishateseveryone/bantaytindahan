@@ -159,7 +159,9 @@ export class View {
   }
 
   resize() {
-    const w = Math.max(50, window.innerWidth), h = Math.max(50, window.innerHeight);   // the whole screen, not the container's (possibly smaller) box
+    // the whole visible screen (index.html measures it into --app-w / --app-h: on iPad / iPhone it can be smaller than innerWidth x innerHeight)
+    const rs = document.documentElement.style, aw = parseFloat(rs.getPropertyValue('--app-w')), ah = parseFloat(rs.getPropertyValue('--app-h'));
+    const w = Math.max(50, aw || window.innerWidth), h = Math.max(50, ah || window.innerHeight);
     this.w = w; this.h = h;
     this.pixel = Math.max(2, Math.round(h / 240));
     const P = this.pixel, tw = Math.ceil(w / P), th = Math.ceil(h / P);
