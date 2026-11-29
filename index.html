@@ -23,12 +23,14 @@
     function fit() {
       if (!probe) { probe = document.createElement('div'); probe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:100vh;padding-top:env(safe-area-inset-top);visibility:hidden;pointer-events:none;box-sizing:content-box'; root.appendChild(probe); }
       var inset = parseFloat(getComputedStyle(probe).paddingTop) || 0, vh = probe.offsetHeight;
-      if (standalone && inset < 1 && window.innerHeight < vh - 4) { root.style.setProperty('--app-h', window.innerHeight + 'px'); root.style.setProperty('--app-w', window.innerWidth + 'px'); }
+      // any time the visible area (innerHeight) is shorter than 100vh, the bottom of the game (dock, OPEN STORE) would fall under the black strip: size to what is really visible
+      // (iPad Air 3 / iPadOS 26: this happens even when the safe-area inset is > 0, and also in the API full screen where display-mode is not 'standalone')
+      if (window.innerHeight < vh - 4) { root.style.setProperty('--app-h', window.innerHeight + 'px'); root.style.setProperty('--app-w', window.innerWidth + 'px'); }
       else { root.style.removeProperty('--app-h'); root.style.removeProperty('--app-w'); }
     }
     function later() { fit(); setTimeout(fit, 150); setTimeout(fit, 600); setTimeout(fit, 1500); }
     document.addEventListener('DOMContentLoaded', later);
-    ['resize', 'orientationchange', 'pageshow', 'focus', 'splashtap', 'loadinghalf', 'loadingdone'].forEach(function (e) { addEventListener(e, later); });
+    ['resize', 'orientationchange', 'pageshow', 'focus', 'splashtap', 'loadinghalf', 'loadingdone', 'fullscreenchange', 'webkitfullscreenchange'].forEach(function (e) { addEventListener(e, later); });
     if (window.visualViewport) visualViewport.addEventListener('resize', later);
   })();
 </script><script>
