@@ -22,12 +22,16 @@ import { makeWater, makeWaterProjectile } from './water.js';
 import { makeDonut, makeDonutProjectile } from './donut.js';
 import { makeCereal, makeCerealProjectile, makeCerealBox } from './cereal.js';
 import { makeTissue, makeTissueRoll } from './tissue.js';
+import { makeBread } from './bread.js';
+import { makeGlasses } from './glasses.js';
+import { makeChoco } from './chocolate.js';
+import { makeFan } from './fan.js';
 
 export { makeShelf, setShelfGoods, makeCan, makeBomb, makeGroundBomb, animGroundBomb, makeFire, animFire, makeIceCube, makeFruit };
 
 const BUILDERS = { shelf: makeShelf, cans: makeVending, sauce: makeSauce, soda: makeSoda, micro: makeMicrowave, mop: makeMop, hotdog: makeHotdog, fridge: makeFridge,
   gum: makeGum, cola: makeCola, atm: makeAtm, steel: makeSteel, fruit: makeFruitShelf, statue: makeStatue, fence: makeFence,
-  water: makeWater, donut: makeDonut, cereal: makeCereal, tissue: makeTissue, cerealbox: makeCerealBox };
+  water: makeWater, donut: makeDonut, cereal: makeCereal, tissue: makeTissue, cerealbox: makeCerealBox, bread: makeBread, glasses: makeGlasses, choco: makeChoco, fan: makeFan };
 const PROJECTILES = { cans: makeCanProjectile, soda: makeSprayProjectile, sauce: makeSauceProjectile, bomb: makeBombProjectile,
   hotdog: makeHotdogProjectile, milk: makeMilkProjectile, icecream: makeIceCreamProjectile, ice: makeIceProjectile,
   gum: makeGumProjectile, cola: makeColaProjectile, atm: makeReceiptProjectile,
