@@ -2,6 +2,7 @@
 import { Game, peso, pesoN, ITEMS, BUILD_ORDER, SKILLS, META, ROOM_UPGRADE, UNLOCKS, SKILL_UNLOCKS, MAX_LEVEL, MAX_STOCK, MAX_ROOM, ROOM_BASE, ROOM_STEP, RENO_COST, STATUE_RANGE, MAX_PERMIT, PERMIT_FOR_RENO, ITEM_LIMITS, UNLOCK_DAY, BOSS_INFO } from './game.js';
 import { View } from './view.js';
 import { pxText, setHTML, pxEmoji, pxifyStatic } from './ui/icons.js';
+import { createTarotStage } from './tarot3d.js';
 import { loader } from './loadingscreen.js';   // install screen on phones, loading screen otherwise
 
 const $ = id => document.getElementById(id);
@@ -1325,79 +1326,34 @@ let shopDirty = false;
 // ---------- the morning delivery: tarot cards (3D tilt, flip to reveal, pick one) ----------
 const tarotCss = document.createElement('style');
 tarotCss.textContent = `
-#tarot{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 35%,rgba(70,34,130,.9),rgba(6,3,16,.97));overflow:auto;padding:14px;box-sizing:border-box;color:#fff;font-family:inherit}
-#tarot.on{display:flex;animation:tfade .45s both}
+#tarot{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 40%,rgba(70,34,130,.92),rgba(6,3,16,.97));overflow:hidden;padding:12px;box-sizing:border-box;color:#fff;font-family:var(--cf)}
+#tarot.on{display:flex;animation:tfade .25s both}
 @keyframes tfade{from{opacity:0}to{opacity:1}}
-#tarot .tt{display:flex;flex-direction:column;align-items:center;gap:12px;max-width:100%;margin:auto}
-#tarot .th{font-size:clamp(18px,4.6vw,30px);color:#ffcf4a;text-align:center;text-shadow:0 3px 0 #000}
-#tarot .ts{font-size:clamp(11px,2.8vw,14px);color:#cfc6ff;text-align:center}
-#tarot .tr{display:flex;flex-wrap:wrap;justify-content:center;gap:clamp(8px,2.4vw,22px);perspective:1200px}
-#tarot .tc{--w:min(172px,28vw);width:var(--w);height:calc(var(--w)*1.62);font-size:max(10px,calc(var(--w)/11.5));position:relative;cursor:pointer;perspective:900px;-webkit-tap-highlight-color:transparent;user-select:none;
-  animation:tdeal .8s cubic-bezier(.2,.9,.25,1.12) both;animation-delay:calc(var(--i)*.14s)}
-@keyframes tdeal{from{transform:translateY(90vh) rotate(-24deg) scale(.5);opacity:0}to{transform:none;opacity:1}}
-#tarot .ti{position:absolute;inset:0;transform-style:preserve-3d;transform:translateZ(var(--z,0px)) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform .16s ease-out}
-#tarot .tf{position:absolute;inset:0;transform-style:preserve-3d;transition:transform .9s cubic-bezier(.2,.8,.2,1)}
-#tarot .tc.up .tf{transform:rotateY(180deg)}
-#tarot .face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;border-radius:calc(var(--w)/12);border:calc(var(--w)/36) solid #e3b93c;box-shadow:0 16px 30px rgba(0,0,0,.6),inset 0 0 0 calc(var(--w)/55) rgba(0,0,0,.55);overflow:hidden;box-sizing:border-box;display:flex;flex-direction:column;align-items:center}
-#tarot .back{background:repeating-linear-gradient(45deg,#2b1662 0 9px,#37197f 9px 18px);justify-content:center;gap:.4em;color:#e3b93c}
-#tarot .back::after{content:'';position:absolute;inset:7%;border:2px dashed rgba(227,185,60,.65);border-radius:calc(var(--w)/16)}
-#tarot .back .sg{font-size:4.2em;text-shadow:0 0 18px rgba(255,207,74,.8)}#tarot .back .sg2{font-size:1.8em;opacity:.8;letter-spacing:.3em}
-#tarot .front{transform:rotateY(180deg);background:linear-gradient(165deg,hsl(var(--hue) 55% 32%),hsl(var(--hue) 50% 13%));padding:7% 8%;gap:.35em;text-align:center}
-#tarot .rn{color:#e3b93c;font-size:1.15em;letter-spacing:.2em;border-bottom:1px solid rgba(227,185,60,.5);padding-bottom:.2em;width:70%}
-#tarot .ic{font-size:3.7em;line-height:1.15;filter:drop-shadow(0 4px 6px rgba(0,0,0,.5))}
-#tarot .nm{font-weight:800;font-size:1.2em;color:#ffe08a;line-height:1.15}
-#tarot .ds{font-size:.98em;color:#e9e4ff;line-height:1.25}
-#tarot .gl{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .2s;mix-blend-mode:screen;background:radial-gradient(circle at var(--gx,50%) var(--gy,30%),rgba(255,255,255,.42),transparent 55%)}
-#tarot .tc:hover .gl{opacity:1}
-#tarot .tc.up:hover .face{border-color:#fff1b8}
-#tarot .tc.chosen{z-index:3;animation:tchosen 1s ease-in forwards}
-@keyframes tchosen{0%{transform:none}35%{transform:translateY(-4%) scale(1.22)}100%{transform:translateY(-8%) scale(1.55);opacity:0}}
-#tarot .tc.chosen .face{box-shadow:0 0 50px 14px rgba(255,207,74,.95)}
-#tarot .tc.gone{animation:tgone .6s ease-in forwards;pointer-events:none}
-@keyframes tgone{to{transform:translateY(70vh) rotate(16deg) scale(.7);opacity:0}}
-#tarot .tbtn{font:inherit;font-weight:800;padding:10px 18px;border-radius:12px;border:2px solid #0d0b1d;background:#ffcf4a;color:#1b1530;cursor:pointer;box-shadow:0 3px 0 #0d0b1d;min-height:44px}
-#tarot .tbtn:disabled{opacity:.45}
-@media (max-width:640px){#tarot .tc{--w:min(172px,42vw)}}
-@media (max-height:520px){#tarot .tc{--w:min(150px,25vh)}#tarot .tt{gap:6px}}`;
+#tarot .tt{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%;height:100%;max-width:1400px}
+#tarot .th{font:700 clamp(20px,4.6vw,32px)/1.1 var(--cf);color:#ffcf4a;text-align:center;text-shadow:0 3px 0 #000}
+#tarot .ts{font:500 clamp(12px,2.8vw,16px)/1.2 var(--cf);color:#cfc6ff;text-align:center}
+#tarot .t3d{position:relative;flex:1;width:100%;min-height:240px}
+#tarot .tbtn{font:700 16px/1 var(--cf);padding:12px 20px;border-radius:99px;border:0;background:#ffc233;color:#5a3a00;cursor:pointer;box-shadow:0 4px 0 #d9962a;min-height:44px;flex:none}
+#tarot .tbtn:disabled{opacity:.45}`;
 document.head.appendChild(tarotCss);
 const tarot = document.createElement('div'); tarot.id = 'tarot'; document.body.appendChild(tarot);
-const hideTarot = () => { tarot.classList.remove('on'); setTimeout(drainNewItems, 0); };
+let stage3d = null;
+const hideTarot = () => { tarot.classList.remove('on'); if (stage3d) stage3d.stop(); setTimeout(drainNewItems, 0); };
 let tarotTimers = [];
 function showRestock() {
   if (!game || game.phase !== 'restock') return;
   tarotTimers.forEach(clearTimeout); tarotTimers = [];
-  const ROM = ['I', 'II', 'III', 'IV', 'V', 'VI'];
-  const hue = id => { let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
-  const cards = game.choices.map((u, i) => `<div class="tc" data-id="${u.id}" style="--i:${i};--hue:${hue(u.id)}"><div class="ti"><div class="tf">
-    <div class="face back"><div class="sg">✦</div><div class="sg2">☾ ☀</div></div>
-    <div class="face front"><div class="rn">${ROM[i] || i + 1}</div><div class="ic">${u.icon}</div><div class="nm">${u.name}</div><div class="ds">${u.desc}</div><div class="gl"></div></div>
-  </div></div></div>`).join('');
-  tarot.innerHTML = `<div class="tt"><div class="th">${game.choices[0] && game.choices[0].perma ? '✨ PERMANENT CARD' : '📦 Morning delivery'} — day ${game.wave + 1}</div>
-    <div class="ts">${game.choices[0] && game.choices[0].perma ? 'Lasts for this whole run (not kept in other saves). Pick one' : 'You survived night ' + game.wave + '. Draw one card'} · Till ${game.lives}/${game.maxLives}</div>
-    <div class="tr">${cards}</div><button class="tbtn" id="t-reroll" ${game.rerolls ? '' : 'disabled'}>🔄 Reroll (${game.rerolls})</button></div>`;
+  const perma = game.choices[0] && game.choices[0].perma;
+  tarot.innerHTML = pxText(`<div class="tt"><div class="th">${perma ? '✨ PERMANENT CARD' : '📦 Morning delivery'} — day ${game.wave + 1}</div>
+    <div class="ts">${perma ? 'Lasts for this whole run (not kept in other saves). Pick one' : 'You survived night ' + game.wave + '. Pick a card'} · Till ${game.lives}/${game.maxLives}</div>
+    <div class="t3d" id="t3d"></div><button class="tbtn" id="t-reroll" ${game.rerolls ? '' : 'disabled'}>🔄 Reroll (${game.rerolls})</button></div>`);
   tarot.classList.add('on');
-  const els = [...tarot.querySelectorAll('.tc')]; let busy = false;
-  const flip = el => { if (el.classList.contains('up')) return; el.classList.add('up'); el._up = performance.now(); sfx.flip(); };
-  const pick = el => {
-    busy = true; sfx.pick();
-    els.forEach(o => o.classList.add(o === el ? 'chosen' : 'gone'));
-    tarotTimers.push(setTimeout(() => { hideTarot(); game.pickUpgrade(el.dataset.id); refresh(); }, 950));
-  };
-  els.forEach((el, i) => {
-    tarotTimers.push(setTimeout(() => sfx.deal(), i * 140 + 120));
-    tarotTimers.push(setTimeout(() => flip(el), 1000 + i * 280));   // they turn over by themselves; tap to turn one early
-    el.addEventListener('pointermove', e => {
-      const r = el.getBoundingClientRect(), px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
-      el.style.setProperty('--ry', ((px - 0.5) * 30) + 'deg'); el.style.setProperty('--rx', ((0.5 - py) * 24) + 'deg'); el.style.setProperty('--z', '36px');
-      el.style.setProperty('--gx', (px * 100) + '%'); el.style.setProperty('--gy', (py * 100) + '%');
-    });
-    el.addEventListener('pointerleave', () => { el.style.setProperty('--rx', '0deg'); el.style.setProperty('--ry', '0deg'); el.style.setProperty('--z', '0px'); });
-    el.addEventListener('click', () => {
-      if (busy) return;
-      if (!el.classList.contains('up')) { flip(el); return; }
-      if (performance.now() - el._up < 500) return;   // not while it is still turning over
-      pick(el);
-    });
+  stage3d ||= createTarotStage();
+  let busy = false;
+  stage3d.show($('t3d'), game.choices, {
+    onDeal: () => sfx.deal(), onFlip: () => sfx.flip(),
+    onPick: () => { busy = true; sfx.pick(); },
+    onDone: id => { hideTarot(); game.pickUpgrade(id); refresh(); },
   });
   $('t-reroll').onclick = () => { if (busy) return; if (game.reroll()) showRestock(); else sfx.bad(); };
 }
@@ -1789,6 +1745,7 @@ function devAct(a, arg) {
   else if (a === 'night') { if (g.phase === 'prep' || g.phase === 'morning') { g.customers = []; g.dayQueue = []; g.phase = 'evening'; } if (g.phase === 'evening') g.startWave(); }
   else if (a === 'prep') { g.enemies = []; g.customers = []; g.dayQueue = []; g.spawnQueue = []; g.projectiles = []; g.fires = []; g.bombs = []; g.skills = []; g.zones = []; g.fruits = []; g.donuts = []; g.rolls = []; g.eggs = []; g.tornados = []; g.swirls = []; g.gapT = 0; if (g.phase !== 'restock') g.phase = 'prep'; hideBossBanner(true); }
   else if (a === 'kill') { for (const e of g.enemies) e.dead = true; hideBossBanner(true); }
+  else if (a === 'cards') { if (g.phase !== 'prep') { banner('Go back to prep to test cards'); return; } g.testChoices(arg); showRestock(); }
   else if (a === 'day') { g.wave = Math.max(0, g.wave + arg); }
   else if (a === 'heal') { for (const t of g.towers) if (t.kind === 'tower') { t.broken = null; t.fuse = null; t.wear = 0; t.hp = t.maxhp; t.warned = false; } for (const s of g.shelves) { s.hp = s.maxhp; s.units = g.capOf(s); } }
   else if (a === 'hurt') { for (const t of g.towers) if (t.kind === 'tower') { t.broken = null; t.fuse = null; t.hp = t.maxhp * arg; } for (const s of g.shelves) s.hp = s.maxhp * arg; }
@@ -1820,6 +1777,7 @@ function devBuildPanel() {
   p.innerHTML = `<div class="dh" id="devHd"><span>🛠 SANDBOX</span><span id="devFold">▾</span></div><div class="dbody">
     <div class="ds2">STORE</div><div class="db">${btn('open', '☀ Open store', 'go')}${btn('night', '🌙 Start night', 'go')}${btn('prep', '↺ Back to prep', 'warn')}${btn('reno', '🏠 Renovate', '')}</div>
     <div class="ds2">DAY</div><div class="dd">${btn('day', '◀', '', -1)}<b id="devDay">DAY 1</b>${btn('day', '▶', '', 1)}</div>
+    <div class="ds2">CARDS (test draw)</div><div class="db">${btn('cards', '🎴 Random', 'go', 'random')}${btn('cards', '🌈 One of each', 'go', 'all')}${btn('cards', '🔵 Rare', '', 'rare')}${btn('cards', '🟣 Epic', '', 'epic')}${btn('cards', '🔥 Legendary', 'boss', 'legendary')}${btn('cards', '✨ Permanent', 'warn', 'perma')}</div>
     <div class="ds2">BOSSES</div><div class="db one">${DEV_BOSSES.map(([id, n]) => btn('boss', n, 'boss', id)).join('')}</div>
     <div class="ds2">BURGLARS <span id="devCnt"></span></div><div class="db">${DEV_FOES.map(([id, n]) => btn('foe', n, '', id)).join('')}${btn('count', 'Amount: x1', '', '')}${btn('kill', '✖ Kill all', 'warn', '')}</div>
     <div class="ds2">ITEMS</div><div class="db">${btn('heal', '🔧 Heal all', 'go')}${btn('stock', '📦 Restock', 'go')}${btn('hurt', '🔥 HP 50%', 'warn', 0.5)}${btn('hurt', '💀 HP 20%', 'warn', 0.2)}</div></div>`;

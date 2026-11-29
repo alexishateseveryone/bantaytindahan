@@ -202,50 +202,84 @@ export const ENEMIES = {
 
 // ---------- Restock upgrades (random per night) ----------
 const hasTower = (g, t) => g.towers.some(x => x.type === t);
+// ---------- Rarity: every card is drawn at a random rarity and its strength scales with it (uncommon = the base value) ----------
+export const RARITIES = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
+export const RARITY_MUL = { common: 0.6, uncommon: 1, rare: 1.6, epic: 2.6, legendary: 4 };
+export const RARITY_NAME = { common: 'COMMON', uncommon: 'UNCOMMON', rare: 'RARE', epic: 'EPIC', legendary: 'LEGENDARY' };
+// better rarities get likelier as the days go on (day 1: legendary ~1%, day 30: ~7%)
+export const rarityWeights = n => ({ common: Math.max(20, 62 - n * 1.2), uncommon: 28, rare: Math.min(24, 8 + n * 0.5), epic: Math.min(14, 1.5 + n * 0.35), legendary: Math.min(8, 0.5 + n * 0.2) });
+// a card definition: d(m) is the description, a(g, m) the effect, m the rarity multiplier. from = the first day it can show up (new cards keep joining the pool)
+const U = (id, icon, name, from, d, a, avail) => ({ id, icon, name, from, d, a, avail });
+const P = (x, m) => Math.round(x * m * 10) / 10;           // base percent x scaled by the rarity
+const up = (x, m) => 1 + x * m / 100, down = (x, m) => Math.max(0.2, 1 - x * m / 100);
+const PS = n => '₱' + Math.round(n * 64).toLocaleString('en-US');
+const extra = m => m >= 4 ? 2 : 1;                         // discrete +1 cards give +2 at legendary
+const dmgCard = (id, icon, name, from, tower, tname, x = 10) => U(id, icon, name, from, m => `${tname} damage +${P(x, m)}%.`, (g, m) => g.mods.dmg[tower] *= up(x, m), g => hasTower(g, tower));
+const rateCard = (id, icon, name, from, tower, tname, x = 8) => U(id, icon, name, from, m => `${tname} fire ${P(x, m)}% faster.`, (g, m) => g.mods.rate[tower] *= up(x, m), g => hasTower(g, tower));
 export const UPGRADES = [
-  { id: 'cansdmg', icon: '🥫', name: 'Extended Shelf Life', desc: 'Vending Machine cans hit 10% harder.', apply: g => g.mods.dmg.cans *= 1.1, avail: g => hasTower(g, 'cans') },
-  { id: 'cansrate', icon: '⚡', name: 'Stock Boy Speedrun', desc: 'Vending Machines fire 8% faster.', apply: g => g.mods.rate.cans *= 1.08, avail: g => hasTower(g, 'cans') },
-  { id: 'burn', icon: '🔥', name: 'Ghost Pepper Batch', desc: 'Burn damage +20% (Hot Sauce).', apply: g => g.mods.burn *= 1.2, avail: g => hasTower(g, 'sauce') },
-  { id: 'sauceRate', icon: '🌶️', name: 'Squeeze Bottles', desc: 'Hot Sauce fires 8% faster.', apply: g => g.mods.rate.sauce *= 1.08, avail: g => hasTower(g, 'sauce') },
-  { id: 'shaken', icon: '🫧', name: 'Shaken, Not Stirred', desc: 'Soda splash +10% radius and +8% damage.', apply: g => { g.mods.splash *= 1.1; g.mods.dmg.soda *= 1.08; }, avail: g => hasTower(g, 'soda') },
-  { id: 'brainfreeze', icon: '🧊', name: 'Brain Freeze', desc: 'Soda slows a little harder.', apply: g => g.mods.slow = Math.min(0.85, g.mods.slow + 0.06), avail: g => hasTower(g, 'soda') },
-  { id: 'espresso', icon: '☕', name: 'Double Shot', desc: 'Coffee Machine damage +12%.', apply: g => g.mods.dmg.coffee *= 1.12, avail: g => hasTower(g, 'coffee') },
-  { id: 'defrost', icon: '⏱️', name: 'Turbo Defrost', desc: 'Microwaves pulse 10% faster.', apply: g => g.mods.rate.micro *= 1.1, avail: g => hasTower(g, 'micro') },
-  { id: 'fork', icon: '🍴', name: 'Metal Fork Inside', desc: 'Microwave damage +12%.', apply: g => g.mods.dmg.micro *= 1.12, avail: g => hasTower(g, 'micro') },
-  { id: 'bounce', icon: '🌭', name: 'Extra Long Hot Dogs', desc: 'Hot dogs bounce 1 more time.', apply: g => g.mods.bounce += 1, avail: g => hasTower(g, 'hotdog') },
-  { id: 'mustard', icon: '🟡', name: 'Spicy Mustard', desc: 'Hot Dog Launcher damage +18%.', apply: g => g.mods.dmg.hotdog *= 1.18, avail: g => hasTower(g, 'hotdog') },
-  { id: 'cold', icon: '❄️', name: 'Deep Freeze', desc: 'Fridges shoot ice cubes +5% more often.', apply: g => g.mods.ice += 0.05, avail: g => hasTower(g, 'fridge') },
-  { id: 'dairy', icon: '🥛', name: 'Fresh Dairy', desc: 'Fridge damage +10%.', apply: g => g.mods.dmg.fridge *= 1.1, avail: g => hasTower(g, 'fridge') },
-  { id: 'gumpack', icon: '🍬', name: 'Family Size Pack', desc: 'Bubblegum Machines fire 1 more gumball per burst.', apply: g => g.mods.gumExtra += 1, avail: g => hasTower(g, 'gum') },
-  { id: 'gumdmg', icon: '🍭', name: 'Sugar Rush', desc: 'Bubblegum damage +10%.', apply: g => g.mods.dmg.gum *= 1.1, avail: g => hasTower(g, 'gum') },
-  { id: 'colafizz', icon: '🍾', name: 'Extra Carbonation', desc: 'Cola shoves 15% harder and soaks 12% more.', apply: g => { g.mods.push *= 1.15; g.mods.soak *= 1.12; }, avail: g => hasTower(g, 'cola') },
-  { id: 'colarate', icon: '⛲', name: 'Fountain Pressure', desc: 'Cola Dispensers fire 8% faster.', apply: g => g.mods.rate.cola *= 1.08, avail: g => hasTower(g, 'cola') },
-  { id: 'paperjam', icon: '🌀', name: 'Paper Jam', desc: 'ATM receipt swirls last 15% longer and hit 8% harder.', apply: g => { g.mods.swirlTime *= 1.15; g.mods.swirlDmg *= 1.08; }, avail: g => hasTower(g, 'atm') },
-  { id: 'atmrate', icon: '💳', name: 'Overdraft Fees', desc: 'ATMs print 8% faster.', apply: g => g.mods.rate.atm *= 1.08, avail: g => hasTower(g, 'atm') },
-  { id: 'ripefruit', icon: '🍉', name: 'Ripe Fruit', desc: 'Fruit explosions hit 15% harder.', apply: g => g.mods.fruitDmg *= 1.15, avail: g => g.shelves.some(s => s.type === 'fruit') },
-  { id: 'statuefast', icon: '🗿', name: 'Fizzy Fix', desc: 'Soda Statues repair 15% faster.', apply: g => g.mods.statueRate *= 1.15, avail: g => g.shelves.some(s => s.type === 'statue') },
-  { id: 'bigjug', icon: '🚰', name: 'Big Jug', desc: 'Water Dispensers lob 1 more drop per volley.', apply: g => g.mods.waterExtra += 1, avail: g => hasTower(g, 'water') },
-  { id: 'coldwater', icon: '💦', name: 'Ice Cold Water', desc: 'Water splashes are 8% wider and hit 6% harder.', apply: g => { g.mods.waterR *= 1.08; g.mods.dmg.water *= 1.06; }, avail: g => hasTower(g, 'water') },
-  { id: 'dozen', icon: '🍩', name: "Baker's Dozen", desc: 'Donut Trays throw 1 more donut per volley.', apply: g => g.mods.donutExtra += 1, avail: g => hasTower(g, 'donut') },
-  { id: 'glaze', icon: '🍯', name: 'Extra Glaze', desc: 'Donut damage +10%.', apply: g => g.mods.dmg.donut *= 1.1, avail: g => hasTower(g, 'donut') },
-  { id: 'familybox', icon: '📦', name: 'Family Size Box', desc: 'Cereal walls last 1 s longer and have 20% more HP.', apply: g => { g.mods.boxLife += 1; g.mods.boxHp *= 1.2; }, avail: g => hasTower(g, 'cereal') },
-  { id: 'breakfast', icon: '🥣', name: 'Breakfast Rush', desc: 'Cereal Shelves fire 8% faster.', apply: g => g.mods.rate.cereal *= 1.08, avail: g => hasTower(g, 'cereal') },
-  { id: 'triple', icon: '🧻', name: 'Triple Ply', desc: 'Tissue Dispenser damage +10%.', apply: g => g.mods.dmg.tissue *= 1.1, avail: g => hasTower(g, 'tissue') },
-  { id: 'quickroll', icon: '📏', name: 'Quick Unroll', desc: 'Tissue Dispensers fire 8% faster.', apply: g => g.mods.rate.tissue *= 1.08, avail: g => hasTower(g, 'tissue') },
-  { id: 'maint', icon: '🔧', name: 'Maintenance Contract', desc: 'Turrets wear out 18% slower.', apply: g => g.mods.wear *= 0.82, avail: g => g.towers.some(t => t.kind === 'tower') },
-  { id: 'casing', icon: '🛡️', name: 'Reinforced Casing', desc: 'Turrets +30% HP vs bombs and dashes (heals them).', apply: g => { g.mods.towerHp *= 1.3; g.towers.forEach(t => { if (t.kind === 'tower') { t.maxhp *= 1.3; t.hp = t.maxhp; } }); }, avail: g => g.towers.some(t => t.kind === 'tower') },
-  { id: 'mirror', icon: '🪞', name: 'Convex Mirror', desc: 'All tower range +4%.', apply: g => g.mods.range *= 1.04 },
-  { id: 'coffee', icon: '☕', name: 'Bottomless Coffee', desc: 'All towers fire 3% faster.', apply: g => g.mods.rateAll *= 1.03 },
-  { id: 'bulk', icon: '📦', name: 'Bulk Order', desc: 'Everything costs 5% less (restocking too).', apply: g => g.mods.cost *= 0.95 },
-  { id: 'cash', icon: '💵', name: 'Employee Discount', desc: `+${'₱' + (12 * 64).toLocaleString('en-US')} right now.`, apply: g => g.cash += 12 },
-  { id: 'tips', icon: '🫙', name: 'Tip Jar', desc: 'Burglar bounties +10%.', apply: g => g.mods.cash *= 1.1 },
-  { id: 'bestseller', icon: '📈', name: 'Bestseller', desc: 'Customers spend 9% more on every purchase.', apply: g => g.mods.shelfPay *= 1.09 },
-  { id: 'rush', icon: '🛒', name: 'Rush Hour', desc: '9% more customers each morning.', apply: g => g.mods.crowd *= 1.09 },
-  { id: 'bolts', icon: '🔩', name: 'Bolted Down', desc: 'All shelves +30% HP (heals them).', apply: g => { g.mods.shelfHp *= 1.3; g.shelves.forEach(s => { s.maxhp *= 1.3; s.hp = s.maxhp; }); } },
-  { id: 'sign', icon: '⚠️', name: 'Wet Floor Sign', desc: 'Mops last +2 slips and stun a bit longer.', apply: g => { g.mods.mopUses += 2; g.mods.mopStun += 0.1; g.traps.forEach(t => t.uses += 2); } },
-  { id: 'lucky', icon: '🎟️', name: 'Lucky Scratcher', desc: '+6% chance to crit (x2) with all towers.', apply: g => g.mods.crit += 0.06 },
-  { id: 'overtime', icon: '⏫', name: 'Overtime', desc: 'Fully services one random turret (repairs it, resets wear).', apply: g => { const c = g.towers.filter(t => t.kind === 'tower' && !t.broken); const t = c[Math.floor(g.rng() * c.length)]; if (t) { t.wear = 0; t.hp = t.maxhp; t.warned = false; } }, avail: g => g.towers.some(t => t.kind === 'tower' && !t.broken) },
+  dmgCard('cansdmg', '🥫', 'Extended Shelf Life', 1, 'cans', 'Vending Machine'),
+  rateCard('cansrate', '⚡', 'Stock Boy Speedrun', 1, 'cans', 'Vending Machines'),
+  U('burn', '🔥', 'Ghost Pepper Batch', 1, m => `Burn damage +${P(20, m)}% (Hot Sauce).`, (g, m) => g.mods.burn *= up(20, m), g => hasTower(g, 'sauce')),
+  rateCard('sauceRate', '🌶️', 'Squeeze Bottles', 1, 'sauce', 'Hot Sauce Lobbers'),
+  dmgCard('sauceDmg', '🍅', 'Hotter Sauce', 2, 'sauce', 'Hot Sauce'),
+  U('shaken', '🫧', 'Shaken, Not Stirred', 1, m => `Soda splash +${P(10, m)}% radius and +${P(8, m)}% damage.`, (g, m) => { g.mods.splash *= up(10, m); g.mods.dmg.soda *= up(8, m); }, g => hasTower(g, 'soda')),
+  U('brainfreeze', '🧊', 'Brain Freeze', 1, m => `Soda slows ${P(6, m)}% harder.`, (g, m) => g.mods.slow = Math.min(0.85, g.mods.slow + 0.06 * m), g => hasTower(g, 'soda')),
+  dmgCard('espresso', '☕', 'Double Shot', 1, 'coffee', 'Coffee Machine', 12),
+  rateCard('defrost', '⏱️', 'Turbo Defrost', 1, 'micro', 'Microwaves pulse', 10),
+  dmgCard('fork', '🍴', 'Metal Fork Inside', 1, 'micro', 'Microwave', 12),
+  U('bounce', '🌭', 'Extra Long Hot Dogs', 1, m => `Hot dogs bounce ${extra(m)} more time${extra(m) > 1 ? 's' : ''}.`, (g, m) => g.mods.bounce += extra(m), g => hasTower(g, 'hotdog')),
+  dmgCard('mustard', '🟡', 'Spicy Mustard', 1, 'hotdog', 'Hot Dog Launcher', 15),
+  rateCard('hotdogRate', '🔥', 'Grill Master', 3, 'hotdog', 'Hot Dog Launchers'),
+  U('cold', '❄️', 'Deep Freeze', 1, m => `Fridges shoot ice cubes +${P(5, m)}% more often.`, (g, m) => g.mods.ice += 0.05 * m, g => hasTower(g, 'fridge')),
+  dmgCard('dairy', '🥛', 'Fresh Dairy', 1, 'fridge', 'Fridge'),
+  U('gumpack', '🍬', 'Family Size Pack', 1, m => `Bubblegum Machines fire ${extra(m)} more gumball${extra(m) > 1 ? 's' : ''} per burst.`, (g, m) => g.mods.gumExtra += extra(m), g => hasTower(g, 'gum')),
+  dmgCard('gumdmg', '🍭', 'Sugar Rush', 1, 'gum', 'Bubblegum'),
+  U('colafizz', '🍾', 'Extra Carbonation', 1, m => `Cola shoves ${P(15, m)}% harder and soaks ${P(12, m)}% more.`, (g, m) => { g.mods.push *= up(15, m); g.mods.soak *= up(12, m); }, g => hasTower(g, 'cola')),
+  rateCard('colarate', '⛲', 'Fountain Pressure', 1, 'cola', 'Cola Dispensers'),
+  dmgCard('coladmg', '🥤', 'Syrup Concentrate', 5, 'cola', 'Cola'),
+  U('paperjam', '🌀', 'Paper Jam', 1, m => `ATM receipt swirls last ${P(15, m)}% longer and hit ${P(8, m)}% harder.`, (g, m) => { g.mods.swirlTime *= up(15, m); g.mods.swirlDmg *= up(8, m); }, g => hasTower(g, 'atm')),
+  rateCard('atmrate', '💳', 'Overdraft Fees', 1, 'atm', 'ATMs print'),
+  dmgCard('atmdmg', '🏧', 'Fee Hike', 5, 'atm', 'ATM'),
+  U('ripefruit', '🍉', 'Ripe Fruit', 1, m => `Fruit explosions hit ${P(15, m)}% harder.`, (g, m) => g.mods.fruitDmg *= up(15, m), g => g.shelves.some(s => s.type === 'fruit')),
+  U('statuefast', '🗿', 'Fizzy Fix', 1, m => `Soda Statues repair ${P(15, m)}% faster.`, (g, m) => g.mods.statueRate *= up(15, m), g => g.shelves.some(s => s.type === 'statue')),
+  U('bigjug', '🚰', 'Big Jug', 1, m => `Water Dispensers lob ${extra(m)} more drop${extra(m) > 1 ? 's' : ''} per volley.`, (g, m) => g.mods.waterExtra += extra(m), g => hasTower(g, 'water')),
+  U('coldwater', '💦', 'Ice Cold Water', 1, m => `Water splashes are ${P(8, m)}% wider and hit ${P(6, m)}% harder.`, (g, m) => { g.mods.waterR *= up(8, m); g.mods.dmg.water *= up(6, m); }, g => hasTower(g, 'water')),
+  U('dozen', '🍩', "Baker's Dozen", 1, m => `Donut Trays throw ${extra(m)} more donut${extra(m) > 1 ? 's' : ''} per volley.`, (g, m) => g.mods.donutExtra += extra(m), g => hasTower(g, 'donut')),
+  dmgCard('glaze', '🍯', 'Extra Glaze', 1, 'donut', 'Donut'),
+  U('familybox', '📦', 'Family Size Box', 1, m => `Cereal walls last ${Math.max(1, Math.round(m))} s longer and have ${P(20, m)}% more HP.`, (g, m) => { g.mods.boxLife += Math.max(1, Math.round(m)); g.mods.boxHp *= up(20, m); }, g => hasTower(g, 'cereal')),
+  rateCard('breakfast', '🥣', 'Breakfast Rush', 1, 'cereal', 'Cereal Shelves'),
+  dmgCard('cerealdmg', '🌾', 'Sugary Coating', 6, 'cereal', 'Cereal Shelf'),
+  dmgCard('triple', '🧻', 'Triple Ply', 1, 'tissue', 'Tissue Dispenser'),
+  rateCard('quickroll', '📏', 'Quick Unroll', 1, 'tissue', 'Tissue Dispensers'),
+  dmgCard('broth', '🍜', 'Extra Broth', 4, 'noodle', 'Noodle Station'),
+  dmgCard('freerange', '🥚', 'Free Range', 4, 'eggtray', 'Egg Tray'),
+  U('maint', '🔧', 'Maintenance Contract', 2, m => `Turrets wear out ${P(15, m)}% slower.`, (g, m) => g.mods.wear *= down(15, m), g => g.towers.some(t => t.kind === 'tower')),
+  U('casing', '🛡️', 'Reinforced Casing', 2, m => `Turrets +${P(25, m)}% HP vs bombs and dashes (heals them).`, (g, m) => { const k = up(25, m); g.mods.towerHp *= k; g.towers.forEach(t => { if (t.kind === 'tower') { t.maxhp *= k; t.hp = t.maxhp; } }); }, g => g.towers.some(t => t.kind === 'tower')),
+  U('mirror', '🪞', 'Convex Mirror', 1, m => `All tower range +${P(4, m)}%.`, (g, m) => g.mods.range *= up(4, m)),
+  U('coffee', '☕', 'Bottomless Coffee', 1, m => `All towers fire ${P(3, m)}% faster.`, (g, m) => g.mods.rateAll *= up(3, m)),
+  U('bulk', '📦', 'Bulk Order', 1, m => `Everything costs ${P(4, m)}% less (restocking too).`, (g, m) => g.mods.cost *= down(4, m)),
+  U('cash', '💵', 'Employee Discount', 1, m => `+${PS(10 * m)} right now.`, (g, m) => g.cash += Math.round(10 * m)),
+  U('tips', '🫙', 'Tip Jar', 1, m => `Burglar bounties +${P(8, m)}%.`, (g, m) => g.mods.cash *= up(8, m)),
+  U('bestseller', '📈', 'Bestseller', 1, m => `Customers spend ${P(5, m)}% more on every purchase.`, (g, m) => g.mods.shelfPay *= up(5, m)),
+  U('rush', '🛒', 'Rush Hour', 1, m => `${P(5, m)}% more customers each morning.`, (g, m) => g.mods.crowd *= up(5, m)),
+  U('bolts', '🔩', 'Bolted Down', 1, m => `All shelves +${P(25, m)}% HP (heals them).`, (g, m) => { const k = up(25, m); g.mods.shelfHp *= k; g.shelves.forEach(s => { s.maxhp *= k; s.hp = s.maxhp; }); }),
+  U('sign', '⚠️', 'Wet Floor Sign', 1, m => `Mops last +${extra(m) * 2} slips and stun a bit longer.`, (g, m) => { g.mods.mopUses += extra(m) * 2; g.mods.mopStun += 0.05 * m; g.traps.forEach(t => t.uses += extra(m) * 2); }),
+  U('lucky', '🎟️', 'Lucky Scratcher', 3, m => `+${P(5, m)}% chance to crit (x2) with all towers.`, (g, m) => g.mods.crit += 0.05 * m / 1),
+  U('overtime', '⏫', 'Overtime', 1, m => `Fully services ${extra(m) + (m >= 2.6 ? 1 : 0)} random turret${extra(m) + (m >= 2.6 ? 1 : 0) > 1 ? 's' : ''} (repairs, resets wear).`, (g, m) => { const k = extra(m) + (m >= 2.6 ? 1 : 0), c = g.towers.filter(t => t.kind === 'tower' && !t.broken); for (let i = 0; i < k && c.length; i++) { const t = c.splice(Math.floor(g.rng() * c.length), 1)[0]; t.wear = 0; t.hp = t.maxhp; t.warned = false; } }, g => g.towers.some(t => t.kind === 'tower' && !t.broken)),
+  // cards that join the pool as the days go by
+  U('hotstreak', '🎯', 'Hot Streak', 3, m => `All machine damage +${P(4, m)}%.`, (g, m) => g.mods.globalDmg *= up(4, m)),
+  U('insurance', '🧾', 'Insurance Claim', 3, m => `Repairs every machine and shelf, and pays ${PS(3 * m)}.`, (g, m) => { for (const t of g.towers) if (t.kind === 'tower') { t.hp = t.maxhp; t.wear = 0; t.broken = null; t.warned = false; } for (const s of g.shelves) s.hp = s.maxhp; g.cash += Math.round(3 * m); }),
+  U('display', '🪟', 'Window Display', 6, m => `Customers +${P(4, m)}% and they spend ${P(3, m)}% more.`, (g, m) => { g.mods.crowd *= up(4, m); g.mods.shelfPay *= up(3, m); }),
+  U('guard', '💂', 'Security Guard', 8, m => `Shelves +${P(12, m)}% HP, machines +${P(8, m)}% HP (heals them).`, (g, m) => { const a = up(12, m), b = up(8, m); g.mods.shelfHp *= a; g.mods.towerHp *= b; g.shelves.forEach(s => { s.maxhp *= a; s.hp = s.maxhp; }); g.towers.forEach(t => { if (t.kind === 'tower') { t.maxhp *= b; t.hp = t.maxhp; } }); }, g => g.shelves.length > 0 || g.towers.length > 0),
+  U('coldchain', '🥶', 'Cold Chain', 7, m => `All slows ${P(3, m)}% stronger.`, (g, m) => g.mods.slow = Math.min(0.85, g.mods.slow + 0.03 * m), g => hasTower(g, 'soda') || hasTower(g, 'fridge') || hasTower(g, 'water')),
+  U('nozzle', '🚿', 'Wide Nozzle', 9, m => `Splash radius +${P(6, m)}%.`, (g, m) => g.mods.splash *= up(6, m), g => hasTower(g, 'soda') || hasTower(g, 'sauce')),
+  U('coupons', '✂️', 'Coupon Book', 12, m => `Everything costs ${P(2, m)}% less and customers spend ${P(2, m)}% more.`, (g, m) => { g.mods.cost *= down(2, m); g.mods.shelfPay *= up(2, m); }),
+  U('megasale', '🏷️', 'Mega Sale', 10, m => `All machines +${P(3, m)}% damage and ${P(3, m)}% faster fire.`, (g, m) => { g.mods.globalDmg *= up(3, m); g.mods.rateAll *= up(3, m); }),
+  U('bank', '🏦', 'Small Business Loan', 14, m => `+${PS(25 * m)} right now.`, (g, m) => g.cash += Math.round(25 * m)),
 ];
+// A drawn card: the definition + a rarity (its numbers and its text follow the rarity)
+export const makeCard = (def, rarity = 'uncommon') => { const m = RARITY_MUL[rarity]; return { id: def.id, icon: def.icon, name: def.name, rarity, desc: def.d(m), apply: g => def.a(g, m) }; };
+export const cardKey = u => u.id + ':' + u.rarity;
 
 // ---------- PERMANENT run cards: the morning of every 16th day you draw from these instead. They last for the whole run and are NOT kept in other saves ----------
 export const PERMA_EVERY = 16;
@@ -271,7 +305,7 @@ export const PERMA = [
   { id: 'p_inspect', icon: '🧰', name: 'Morning Inspection', desc: 'At the start of every day all machines and shelves are fully repaired and un-worn.' },
   { id: 'p_chain', icon: '💥', name: 'Chain Reaction', desc: 'Every 15 defeated burglars, a shockwave hurts every burglar in the store.' },
   { id: 'p_supplier', icon: '📦', name: 'Supplier Contract', desc: '+1 card to choose from every morning and +1 reroll now.', apply: g => { g.mods.choiceBonus = (g.mods.choiceBonus || 0) + 1; g.rerolls += 1; } },
-].map(p => ({ perma: true, apply: () => {}, ...p }));
+].map(p => ({ perma: true, rarity: 'perma', apply: () => {}, ...p }));
 
 // ---------- Permanent "paycheck" upgrades ----------
 export const META = [
@@ -2810,10 +2844,28 @@ export class Game {
   rollChoices() {
     const n = 3 + (this.meta.choice || 0) + (this.mods.choiceBonus || 0);
     const permaDay = (this.wave + 1) % PERMA_EVERY === 0;
-    const pool = permaDay && PERMA.some(u => !this.perma.includes(u.id)) ? PERMA.filter(u => !this.perma.includes(u.id)) : UPGRADES.filter(u => !u.avail || u.avail(this));
+    const day = this.wave + 1;
+    const permaPool = PERMA.filter(u => !this.perma.includes(u.id));
     const out = [];
-    while (out.length < n && pool.length) out.push(pool.splice(Math.floor(this.rng() * pool.length), 1)[0]);
+    if (permaDay && permaPool.length) {
+      while (out.length < n && permaPool.length) out.push(permaPool.splice(Math.floor(this.rng() * permaPool.length), 1)[0]);
+    } else {
+      const pool = UPGRADES.filter(u => (u.from || 1) <= day && (!u.avail || u.avail(this)));
+      const W = rarityWeights(day), tot = RARITIES.reduce((a, r) => a + W[r], 0);
+      const rollRarity = () => { let r = this.rng() * tot; for (const k of RARITIES) { r -= W[k]; if (r <= 0) return k; } return 'common'; };
+      while (out.length < n && pool.length) out.push(makeCard(pool.splice(Math.floor(this.rng() * pool.length), 1)[0], rollRarity()));
+    }
     this.choices = out;
+  }
+  // sandbox: open the card draw on demand. kind = 'random' | a rarity | 'all' (one of each rarity) | 'perma'
+  testChoices(kind) {
+    const n = 3 + (this.meta.choice || 0) + (this.mods.choiceBonus || 0);
+    const take = (arr, k) => { arr = [...arr]; const o = []; while (o.length < k && arr.length) o.push(arr.splice(Math.floor(this.rng() * arr.length), 1)[0]); return o; };
+    if (kind === 'perma') this.choices = take(PERMA, n);
+    else if (kind === 'all') this.choices = take(UPGRADES, RARITIES.length).map((d, i) => makeCard(d, RARITIES[i]));
+    else if (RARITIES.includes(kind)) this.choices = take(UPGRADES, n).map(d => makeCard(d, kind));
+    else this.rollChoices();
+    this.phase = 'restock'; return true;
   }
   // permanent cards that act when a new day begins
   permaDayStart() {
@@ -2841,7 +2893,7 @@ export class Game {
     return c({
       v: 3, seed: this.seed, rng: this.rng.get(), room: this.room, permit: this.permit, wave: this.wave, cash: this.cash, lives: this.lives, maxLives: this.maxLives,
       kills: this.kills, served: this.served, sales: this.sales, paidOut: this.paidOut, rerolls: this.rerolls, unlocked: [...this.unlocked],
-      mods: this.mods, perma: this.perma, nextId: this.nextId, phase: this.phase === 'restock' ? 'restock' : 'prep', choices: this.choices.map(u => u.id),
+      mods: this.mods, perma: this.perma, nextId: this.nextId, phase: this.phase === 'restock' ? 'restock' : 'prep', choices: this.choices.map(cardKey),
       counterSide: this.counterSide, doorSide: this.doorSide, counterPos: this.counterPos, tills: this.tills, spawns: this.spawns,
       shelves: this.shelves.filter(s => s.ttl === undefined), towers: this.towers, traps: this.traps,
     });
@@ -2868,7 +2920,7 @@ export class Game {
     this.enemies = []; this.projectiles = []; this.fires = []; this.bombs = []; this.ice = []; this.zones = []; this.swirls = []; this.skills = []; this.fruits = []; this.donuts = []; this.flyDoors = []; this.rolls = []; this.eggs = []; this.noodleCups = []; this.tornados = []; this.customers = []; this.walkers = [];
     this.spawnQueue = []; this.gapT = 0; this.subWave = 1; this.subWaves = 1; this.dayQueue = []; this.waveTime = 0; this.dayTime = 0; this.waveTotal = 0; this.nightIn = 0;
     this.phase = s.phase; this.daySnap = null;
-    this.choices = (s.choices || []).map(id => UPGRADES.find(u => u.id === id) || PERMA.find(u => u.id === id)).filter(Boolean);
+    this.choices = (s.choices || []).map(k => { const [id, r] = String(k).split(':'); const p = PERMA.find(u => u.id === id); if (p) return p; const d = UPGRADES.find(u => u.id === id); return d ? makeCard(d, RARITY_MUL[r] ? r : 'uncommon') : null; }).filter(Boolean);
     this.refreshPaths();
   }
 
