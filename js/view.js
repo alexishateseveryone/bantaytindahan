@@ -1,6 +1,7 @@
 // Three.js view: flat toon materials + low-res render target upscaled with nearest filtering (pixel look)
 import * as THREE from 'three';
-import { COLS, ROWS, ITEMS, MAX_STOCK, BOMB_RADIUS, GUM_COLORS } from './game.js';   // COLS/ROWS are live bindings: the room size changes per game
+import { COLS, ROWS, ITEMS, MAX_STOCK, BOMB_RADIUS, GUM_COLORS, TOWER_FUSE } from './game.js';   // COLS/ROWS are live bindings: the room size changes per game
+const FUSE_DANGER = 2;   // seconds left on a broken machine's fuse when it starts burning (smoke + fire outline)
 const COLA_PAL = [0x3b1f14, 0x6b3a22, 0xffffff, 0xc98a5a, 0xffffff, 0x8a4b2a];
 const FRUIT_COL = [0xe0463e, 0xff9f1c, 0x8bd450, 0xffd23f, 0x7b3fa0];
 import { makeCoffee } from './model/items/coffee.js';
@@ -168,6 +169,11 @@ export class View {
       halfH = Math.max(halfH0, halfW0 / free / aspect) * crop; halfW = halfH * aspect; shift = halfW * (1 - free);
     } else { halfW *= crop; halfH *= crop; }
     this.base = { cx: cx + shift, cy, halfW, halfH };   // the auto-fitted frame; the player's zoom / pan is layered on top of it
+    // bview = the frame actually drawn. A receipt show / hide (setReserve) lets it glide to the new frame; any other resize snaps it
+    // snap only when the screen size or the room itself changed; any other re-fit (a receipt show / hide, even if resize() fires several times) glides
+    const fk = w + 'x' + h + ':' + COLS + 'x' + ROWS + ':' + this.ext.left + ',' + this.ext.right + ',' + this.ext.top + ',' + this.ext.bottom;
+    if (!this.bview || this._fitKey !== fk) this.bview = { ...this.base };
+    this._fitKey = fk; this._easeBase = false;
     this.applyView(true);
   }
 
@@ -188,20 +194,25 @@ export class View {
     if (!this.base) return;
     if (!this.panT) { this.panT = { x: 0, y: 0 }; this.pan = { x: 0, y: 0 }; this.zoomT = 1; this.zoom = 1; this.ZMIN = 0.8; this.ZMAX = 2.4; }
     if (snap) { this.zoom = this.zoomT; this.pan.x = this.panT.x; this.pan.y = this.panT.y; }
-    const c = this.camera, b = this.base, hw = b.halfW / this.zoom, hh = b.halfH / this.zoom;
+    const c = this.camera, b = this.bview || this.base, hw = b.halfW / this.zoom, hh = b.halfH / this.zoom;
     c.left = b.cx - hw + this.pan.x; c.right = b.cx + hw + this.pan.x; c.top = b.cy + hh + this.pan.y; c.bottom = b.cy - hh + this.pan.y;
     c.updateProjectionMatrix();
   }
   stepView(dt) {   // ease towards the wanted zoom / pan
     if (!this.panT) return;
     const k = Math.min(1, dt * 14);
-    if (Math.abs(this.zoom - this.zoomT) + Math.abs(this.pan.x - this.panT.x) + Math.abs(this.pan.y - this.panT.y) < 1e-4) return;
+    let gliding = false;
+    if (this.bview && this.base) {   // glide the auto-fit frame (receipt hide / show) instead of snapping
+      const b = this.bview, t = this.base, kb = Math.min(1, dt * 6);
+      for (const key of ['cx', 'cy', 'halfW', 'halfH']) { const d = t[key] - b[key]; if (Math.abs(d) < 1e-4) b[key] = t[key]; else { b[key] += d * kb; gliding = true; } }
+    }
+    if (!gliding && Math.abs(this.zoom - this.zoomT) + Math.abs(this.pan.x - this.panT.x) + Math.abs(this.pan.y - this.panT.y) < 1e-4) return;
     this.zoom += (this.zoomT - this.zoom) * k; this.pan.x += (this.panT.x - this.pan.x) * k; this.pan.y += (this.panT.y - this.pan.y) * k;
     this.applyView();
   }
 
   // px of the screen (from the right edge) that the build receipt covers; the camera re-frames the store around it
-  setReserve(px) { px = Math.round(px || 0); if (Math.abs(px - (this.reserveRight || 0)) < 2) return; this.reserveRight = px; this.resize(); }
+  setReserve(px) { px = Math.round(px || 0); if (Math.abs(px - (this.reserveRight || 0)) < 2) return; this.reserveRight = px; this._easeBase = true; this.resize(); }
 
   // ---------- store set dressing (rebuilt per game; the shapes live in js/model/) ----------
   setGame(game) {
@@ -214,7 +225,7 @@ export class View {
     for (const m of this.meshes.values()) {
       this.dyn.remove(m.group);
       if (m.mark) { this.scene.remove(m.mark); m.mark.material.dispose(); }
-      if (m.warn) this.scene.remove(m.warn);          // warning signs live in the scene, not in the group: don't leave them behind
+      if (m.fireMat) m.fireMat.dispose();
     }
     this.meshes.clear();
     if (this.stat) { this.scene.remove(this.stat); this.stat.traverse(o => { if (o.userData.ownMats) for (const mt of o.userData.ownMats) { if (mt.map) mt.map.dispose(); mt.dispose(); } if (o.userData.ownGeo) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }); }
@@ -631,6 +642,46 @@ export class View {
     }
   }
 
+  // inverted-hull outline for a whole item group (same trick as the hover outline); returns the meshes so they can be removed again
+  outlineMeshes(group, mat, pad) {
+    const list = []; group.traverse(o => { if (o.isMesh && !o.isInstancedMesh && !o.userData.ol && o.material !== this.olMat && o.material && !o.material.transparent && o.material.depthWrite !== false) list.push(o); });
+    const out = [];
+    for (const o of list) {
+      const geo = o.geometry; if (!geo.boundingBox) geo.computeBoundingBox();
+      const bb = geo.boundingBox, sz = [bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z];
+      const ol = new THREE.Mesh(geo, mat); ol.userData.ol = true; ol.castShadow = false; ol.receiveShadow = false;
+      ol.position.copy(o.position); ol.quaternion.copy(o.quaternion);
+      const k = (a, i) => { const w = Math.abs(a) * sz[i]; return w < 1e-4 ? a : a * (w + pad) / w; };
+      ol.scale.set(k(o.scale.x, 0), k(o.scale.y, 1), k(o.scale.z, 2));
+      o.parent.add(ol); out.push(ol);
+    }
+    return out;
+  }
+  // multi-select: every picked item keeps a gold outline
+  setMulti(items) {
+    const key = items.map(t => t.id).join(',');
+    if (key === this.multiKey) return;
+    this.multiKey = key;
+    for (const o of this.multiOl || []) o.parent && o.parent.remove(o);
+    this.multiOl = [];
+    if (!this.olMulti) this.olMulti = new THREE.MeshBasicMaterial({ color: 0xffd23f, side: THREE.BackSide });
+    for (const t of items) { const m = this.meshes.get(t.id); if (m) this.multiOl.push(...this.outlineMeshes(m.group, this.olMulti, 0.14)); }
+  }
+  // preview of where a multi-selected group would land: one flat tile per item, green when everything fits, red when not
+  setGhost(list, ok) {
+    if (!this.ghost) { this.ghost = new THREE.Group(); this.scene.add(this.ghost); this.ghostMat = new THREE.MeshBasicMaterial({ color: 0x5fe3a1, transparent: true, opacity: 0.55, depthWrite: false }); }
+    const key = list ? list.map(l => l.join(':')).join('|') + ok : '';
+    if (key === this.ghostKey) return;
+    this.ghostKey = key;
+    while (this.ghost.children.length) this.ghost.remove(this.ghost.children[0]);
+    if (!list) return;
+    this.ghostMat.color.set(ok ? 0x5fe3a1 : 0xff5a5f);
+    for (const [x, y, fp] of list) {
+      const m = new THREE.Mesh(this.box, this.ghostMat); m.castShadow = false;
+      m.scale.set(0.92 * fp, 0.05, 0.92 * fp); m.position.set(wx(x), 0.06, wz(y)); this.ghost.add(m);
+    }
+  }
+
   // ---------- dark blue pixel outline around burglars and customers: an inverted hull behind every solid body part. The scene is drawn on the
   // low-res pixel grid, so a hull ~1 pixel thick shows up as a crisp, chunky pixel outline. It follows every animation (it is a child of the part). ----------
   outlineBody(grp) {
@@ -767,6 +818,40 @@ export class View {
     this.part(g, this.box, 0x3fae5b, 0.06, 0.1, 0.06, 0, 0.15, 0, false);
     this.part(g, this.box, 0xffd23f, 0.05, 0.08, 0.05, 0, 0.24, 0, false);
     return g;
+  }
+  makeSmokeProj() {   // smoke bomb: grey canister with a red band
+    const g = new THREE.Group();
+    this.part(g, this.box, 0x6b7280, 0.16, 0.26, 0.16, 0, 0, 0, false);
+    this.part(g, this.box, 0xd0453a, 0.17, 0.06, 0.17, 0, 0.04, 0, false);
+    this.part(g, this.box, 0xd5d8de, 0.07, 0.07, 0.07, 0, 0.17, 0, false);
+    return g;
+  }
+  // the smoke bank over the 3 rows by the door: grid tiles on the floor (same look as the range indicator) + smoke particles pouring out of them
+  makeSmokeCloud(sm) {
+    const g = new THREE.Group();
+    if (!this.smokeTile) {
+      this.smokeTile = new THREE.MeshBasicMaterial({ color: 0xc9ced6, transparent: true, opacity: 0.4, depthWrite: false });
+      this.smokeEdge = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthWrite: false });
+    }
+    for (let x = sm.x0; x <= sm.x1; x++) for (let y = sm.y0; y <= sm.y1; y++) {
+      const edge = x === sm.x0 || x === sm.x1 || y === sm.y0 || y === sm.y1;
+      const m = new THREE.Mesh(this.box, edge ? this.smokeEdge : this.smokeTile);
+      m.scale.set(0.9, 0.02, 0.9); m.position.set(wx(x), 0.075, wz(y)); m.castShadow = false; g.add(m);
+    }
+    return g;
+  }
+  animSmoke(g, sm, time, dt) {
+    const age = sm.max - sm.t, grow = Math.min(1, age / 0.5), fade = Math.min(1, sm.t / 1.5), k = grow * fade;
+    this.smokeTile.opacity = 0.4 * k; this.smokeEdge.opacity = 0.7 * k;
+    const cells = (sm.x1 - sm.x0 + 1) * (sm.y1 - sm.y0 + 1), cols = [0xd5d8de, 0xbfc4cc, 0x9aa0aa];
+    {
+      g.userData.acc = (g.userData.acc || 0) + dt * cells * 3.2 * k;   // a thick, steady pour of smoke
+      while (g.userData.acc >= 1) {
+        g.userData.acc -= 1;
+        const rx = sm.x0 - 0.5 + Math.random() * (sm.x1 - sm.x0 + 1), ry = sm.y0 - 0.5 + Math.random() * (sm.y1 - sm.y0 + 1);
+        this.puff(rx, ry, 0.1 + Math.random() * 0.9, cols[Math.floor(Math.random() * 3)], 2.2 + Math.random() * 1.2, 0.35 + Math.random() * 0.5, 1.5);
+      }
+    }
   }
   makeIceProj() {
     const g = new THREE.Group();
@@ -989,6 +1074,23 @@ export class View {
     }
     this.rangeGrid.visible = true;
   }
+  // multi-select drag box: the tiles between two corner cells, drawn with the same grid style as the turret range indicator
+  setBoxGrid(a, b) {
+    if (!this.boxGrid) { this.boxGrid = new THREE.Group(); this.scene.add(this.boxGrid); }
+    if (!a || !b) { this.boxGrid.visible = false; this.boxKey = ''; return; }
+    const x0 = Math.max(0, Math.min(a.x, b.x)), x1 = Math.min(COLS - 1, Math.max(a.x, b.x)), y0 = Math.max(0, Math.min(a.y, b.y)), y1 = Math.min(ROWS - 1, Math.max(a.y, b.y));
+    const key = [x0, x1, y0, y1].join(',');
+    if (key !== this.boxKey) {
+      this.boxKey = key;
+      while (this.boxGrid.children.length) this.boxGrid.remove(this.boxGrid.children[0]);
+      for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+        const edge = x === x0 || x === x1 || y === y0 || y === y1;
+        const m = new THREE.Mesh(this.box, edge ? this.gridEdgeMat : this.gridMat);
+        m.scale.set(0.9, 0.02, 0.9); m.position.set(wx(x), 0.075, wz(y)); m.castShadow = false; this.boxGrid.add(m);
+      }
+    }
+    this.boxGrid.visible = true;
+  }
   // landing warning for lobbed shots: the grid cells the blast will cover (group.material is the shared material, so pulsing / disposing works like a mesh)
   makeGridMark(tx, ty, r, color) {
     const g = new THREE.Group(), mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6, depthWrite: false });
@@ -1033,7 +1135,7 @@ export class View {
       const gf = new THREE.Mesh(this.plane, this.fireMat(0xff6a00, 0.5)); gf.rotation.x = -Math.PI / 2; gf.position.y = 0.05; gf.castShadow = false; t.add(gf);
       const sp = new THREE.Sprite(this.glowMat()); sp.position.y = 0.45; t.add(sp);
       const flames = [];
-      for (let k = 0; k < 8; k++) { const m = new THREE.Mesh(this.box, this.fireMat(0xff8a1a)); m.castShadow = false; t.add(m); flames.push({ m, ph: Math.random(), ox: (Math.random() - 0.5) * 0.76, oz: (Math.random() - 0.5) * 0.76 }); }
+      for (let k = 0; k < (f.raid ? 3 : 8); k++) { const m = new THREE.Mesh(this.box, this.fireMat(0xff8a1a)); m.castShadow = false; t.add(m); flames.push({ m, ph: Math.random(), ox: (Math.random() - 0.5) * 0.76, oz: (Math.random() - 0.5) * 0.76 }); }
       tiles.push({ t, gf, sp, flames, tx: t.position.x, tz: t.position.z, seed: Math.random() * 6 });
     }
     g.userData.tiles = tiles;
@@ -1041,7 +1143,7 @@ export class View {
   }
   animFoeFire(grp, f, time, dt) {
     const tiles = grp.userData.tiles, age = f.max - f.t, k = Math.min(1, age / 0.3) * Math.min(1, f.t / 0.6), big = f.fueled ? 1.3 : 1;
-    const hot = [this.fireMat(0xffe27a), this.fireMat(0xff8a1a), this.fireMat(0xd2340f, 0.8)];
+    const hot = [this.fireMat(0xffe27a), this.fireMat(0xff8a1a), this.fireMat(0xd2340f, 0.8)], lt = f.raid ? 0.12 : 1;   // fire-incident tiles throw far fewer embers / smoke bits
     for (const T of tiles) {
       const fl = 1 + 0.1 * Math.sin(time * 11 + T.seed) + 0.06 * Math.sin(time * 23 + T.seed * 2);
       T.gf.scale.set(1.35 * k * fl, 1.35 * k * fl, 1);
@@ -1051,8 +1153,8 @@ export class View {
         F.m.position.set(F.ox + Math.sin(time * 6 + F.ph * 9) * 0.06 * p, 0.03 + p * 0.95 * big, F.oz + Math.cos(time * 5 + F.ph * 7) * 0.06 * p);
         F.m.scale.set(sc, sc * 1.6, sc); F.m.rotation.y = time * 3 + F.ph * 6; F.m.material = p < 0.25 ? hot[0] : p < 0.6 ? hot[1] : hot[2]; F.m.visible = k > 0.02;
       }
-      if (k > 0.3 && Math.random() < dt * 3) this.fireBit(f.x + T.tx + (Math.random() - 0.5) * 0.6, 0.5 + Math.random() * 0.4, f.y + T.tz + (Math.random() - 0.5) * 0.6, 0.6, 0.9);   // flying embers
-      if (k > 0.3 && Math.random() < dt * 1.1) this.puff(f.x + T.tx, f.y + T.tz, 0.9, 0x3a3a46, 1.2, 0.9, 1.2);                                                                      // smoke
+      if (k > 0.3 && Math.random() < dt * 3 * lt) this.fireBit(f.x + T.tx + (Math.random() - 0.5) * 0.6, 0.5 + Math.random() * 0.4, f.y + T.tz + (Math.random() - 0.5) * 0.6, 0.6, 0.9);   // flying embers
+      if (k > 0.3 && Math.random() < dt * 1.1 * lt) this.puff(f.x + T.tx, f.y + T.tz, 0.9, 0x3a3a46, 1.2, 0.9, 1.2);                                                                      // smoke
     }
   }
   // a single glowing voxel of fire that rises and shrinks
@@ -1499,9 +1601,29 @@ export class View {
     else if (type === 'cooled') { const t = d.tower; this.ringFx(t.x, t.y, 0.9, 0x9ad7ff); this.burst(t.x, t.y, 0.8, 0x9ad7ff, 5, 1.6, 0.8); }
     else if (type === 'barrage') { this.ringFx(d.enemy.x, d.enemy.y, 1.6, 0xff3b3b); this.burst(d.enemy.x, d.enemy.y, 1.0, 0xffd23f, 10, 2.8, 1); this.shake = Math.max(this.shake, 0.2); }
     else if (type === 'doorThrow') { this.ringFx(d.x, d.y, 1.4, 0xffee58); this.burst(d.x, d.y, 0.7, 0xc08a50, 10, 3, 1.2); this.shake = Math.max(this.shake, 0.2); }
+    else if (type === 'smokeLand') {   // smoke bomb pops: a ring + a burst of grey puffs, the cloud itself is a synced entity
+      this.ringFx(d.x, d.y, 2.6, 0xd5d8de); this.burst(d.x, d.y, 0.5, 0xd5d8de, 14, 3.2, 1.4);
+      for (let i = 0; i < 14; i++) this.puff(d.x + (Math.random() - 0.5) * 8, d.y + (Math.random() - 0.5) * 2, 0.3, 0xd5d8de, 2, 0.9, 1.2);
+      this.shake = Math.max(this.shake, 0.15);
+    }
+    else if (type === 'doorLand') {   // the boss crashes down: on top of the slam, dust and debris flying out of the 3x3
+      for (let i = 0; i < 10; i++) this.puff(d.x + (Math.random() - 0.5) * 3, d.y + (Math.random() - 0.5) * 3, 0.2, 0xb9b3a4, 1.6, 0.9, 1.1);
+      this.burst(d.x, d.y, 0.4, 0xc08a50, 16, 4, 1.3); this.shake = Math.max(this.shake, 0.9);
+    }
     else if (type === 'doorTurn') { this.ringFx(d.x, d.y, 1.0, 0xffffff); this.burst(d.x, d.y, 0.6, 0xc08a50, 6, 2.2, 1); }
     else if (type === 'doorHit') { this.ringFx(d.x, d.y, 1.3, 0xffee58); this.burst(d.x, d.y, 0.6, 0xffee58, 8, 3, 1.1); this.burst(d.x, d.y, 0.5, 0xc08a50, 8, 3, 1.3); for (let i = 0; i < 3; i++) this.puff(d.x, d.y, 0.4, 0xb9b3a4, 1.2, 0.8, 0.8); this.shake = Math.max(this.shake, 0.3); }
     else if (type === 'doorCatch') { this.burst(d.x, d.y, 0.8, 0xffee58, 6, 2, 0.9); this.ringFx(d.x, d.y, 0.9, 0xffffff); }
+    else if (type === 'robTornadoHit') {
+      this.ringFx(d.x, d.y, 1.5, 0xffee58); this.burst(d.x, d.y, 0.6, 0xc08a50, 10, 3, 1.2); this.burst(d.x, d.y, 0.6, 0xffee58, 6, 2.4, 1);
+      for (let i = 0; i < 3; i++) this.puff(d.x, d.y, 0.4, 0xb9b3a4, 1.3, 0.9, 0.8);
+      this.shake = Math.max(this.shake, 0.3);
+    }
+    else if (type === 'robTornadoBurst') {   // the tornado breaks up and throws its robbers around the room
+      this.ringFx(d.x, d.y, 3.4, 0xffffff); this.ringFx(d.x, d.y, 2.2, 0xc9b48a); this.flashFx(d.x, d.y, 2.2, 0.6);
+      this.burst(d.x, d.y, 0.6, 0xc9b48a, 22, 4, 1.4); this.burst(d.x, d.y, 0.8, 0x2b2b3a, 14, 3.4, 1.2); this.burst(d.x, d.y, 0.6, 0xffffff, 8, 2.6, 1);
+      for (let i = 0; i < 8; i++) this.puff(d.x + (Math.random() - 0.5) * 1.6, d.y + (Math.random() - 0.5) * 1.6, 0.4, 0xb9b3a4, 1.6, 0.9, 1);
+      this.shake = Math.max(this.shake, 0.55);
+    }
     else if (type === 'bossSmash') {
       this.flashFx(d.x, d.y, 1.2); this.burst(d.x, d.y, 0.5, 0xffee58, 8, 3, 1); this.burst(d.x, d.y, 0.5, 0xc08a50, 8, 2.6, 1.2); this.burst(d.x, d.y, 0.4, 0x55556a, 6, 2.2, 1.3);
       for (let i = 0; i < 3; i++) this.puff(d.x, d.y, 0.4, 0x55556a, 1.2, 1, 0.9);
@@ -1529,6 +1651,29 @@ export class View {
     this.part(sp, this.box, 0xe6c84a, 0.07, 0.15, 0.07, 0.2, 0, 0.04, false);   // handle
     return g;
   }
+  // ---------- Robber Tornado (raid): a big dust twister with robbers whirling around inside it ----------
+  makeRobTornado() {
+    const g = this.makeTornado(); g.scale.setScalar(1.45); g.userData.rob = [];
+    const outfit = [0x2b2b3a, 0x3a2a2a, 0x2a3a3a];
+    for (let i = 0; i < 9; i++) {
+      const r = new THREE.Group();
+      this.part(r, this.box, outfit[i % 3], 0.2, 0.26, 0.14, 0, 0.13, 0, false);       // body
+      this.part(r, this.box, 0xf1c9a0, 0.15, 0.15, 0.14, 0, 0.34, 0, false);          // head
+      this.part(r, this.box, 0x15151c, 0.16, 0.05, 0.15, 0, 0.35, 0, false);          // mask band
+      this.part(r, this.box, 0x8a5a32, 0.12, 0.12, 0.06, 0, 0.1, -0.1, false);        // loot bag
+      g.add(r); g.userData.rob.push(r);
+    }
+    return g;
+  }
+  animRobTornado(g, tn, time) {
+    this.animTornado(g, tn, time);
+    const sc = Math.max(0.01, Math.min(1, tn.t / 0.5, (tn.max - tn.t) / 0.4));
+    g.userData.rob.forEach((r, i) => {
+      const a = time * (3 + (i % 3) * 0.8) + i * 0.7, rr = 0.45 + (i % 4) * 0.18;
+      r.position.set(Math.cos(a) * rr, 0.1 + ((time * 0.6 + i * 0.19) % 1) * 1.5, Math.sin(a) * rr);
+      r.rotation.set(time * 5 + i, -a, time * 3 + i * 0.5); r.scale.setScalar(sc);
+    });
+  }
   // ---------- Riding in Tandem: dust tornado ----------
   makeTornado() {
     const g = new THREE.Group(); g.userData.discs = []; g.userData.bits = [];
@@ -1552,6 +1697,7 @@ export class View {
   render(dt, time) {
     const g = this.game; if (!g) return;
     if (this.money) this.syncMoney(g, dt);
+    if (this.olMulti) this.olMulti.color.setHSL(0.13, 1, 0.58 + 0.09 * Math.sin(time * 6));   // multi-select outline: gold, gently pulsing
     // sync dynamic entities
     const seen = new Set();
     const sync = (list, make, upd) => {
@@ -1631,8 +1777,10 @@ export class View {
       if (Math.random() < dt * 40) this.puff(d.x, d.y, 0.55, 0xb9b3a4, 0.5, 0.4, 0.35);
       if (Math.random() < dt * 20) this.burst(d.x, d.y, 0.6, 0xc08a50, 1, 0.8, 0.7);
     });
+    sync(g.smokes || [], sm => this.makeSmokeCloud(sm), (sm, m) => this.animSmoke(m.group, sm, time, dt));
     sync(g.swirls || [], s => this.at(this.makeSwirlModel(), s), (s, m) => { m.group.position.set(wx(s.x), 0, wz(s.y)); this.animSwirl(m.group, s, time); });
     sync(g.tornados || [], tn => this.at(this.makeTornado(), tn), (tn, m) => { m.group.position.set(wx(tn.x), 0, wz(tn.y)); this.animTornado(m.group, tn, time); });
+    sync(g.robTornados || [], tn => this.at(this.makeRobTornado(), tn), (tn, m) => { m.group.position.set(wx(tn.x), 0, wz(tn.y)); this.animRobTornado(m.group, tn, time); });   // raid: the robber tornado
     sync(g.donuts || [], d => makeProjectile(this, d), (d, m) => {                // boomerang donuts: twirl flat, sprinkle crumbs
       m.group.position.set(wx(d.x), d.h, wz(d.y)); m.group.visible = !(d.delay > 0);
       m.group.userData.spin.rotation.y += dt * 24;
@@ -1644,7 +1792,7 @@ export class View {
       u.spin.rotation.x += dt * 20;
       u.rib.scale.set(0.22, 0.015, L); u.rib.position.set(0, -0.04 + Math.sin(time * 18 + r.id) * 0.02, -L / 2);
     });
-    sync(g.projectiles, p => p.kind === 'molo' ? this.makeMoloProj() : p.kind === 'hotdog' ? this.makeHotdogProj() : p.kind === 'noodle' ? makeCupNoodle(this, 1.6) : p.kind === 'ice' ? this.makeIceProj() : p.kind === 'cig' ? makeLitCig(this) : p.kind === 'banana' ? makeBanana(this, 1.15) : p.kind === 'miniburger' ? makeMiniBurger(this) : makeProjectile(this, p), (p, m) => {
+    sync(g.projectiles, p => p.kind === 'molo' ? this.makeMoloProj() : p.kind === 'hotdog' ? this.makeHotdogProj() : p.kind === 'noodle' ? makeCupNoodle(this, 1.6) : p.kind === 'ice' ? this.makeIceProj() : p.kind === 'cig' ? makeLitCig(this) : p.kind === 'banana' ? makeBanana(this, 1.15) : p.kind === 'miniburger' ? makeMiniBurger(this) : p.kind === 'smoke' ? this.makeSmokeProj() : makeProjectile(this, p), (p, m) => {
       const grp = m.group; grp.position.set(wx(p.x), p.h, wz(p.y));
       grp.visible = !(p.delay > 0);   // queued gumballs are still inside the machine
       if (p.kind === 'gum') { grp.rotation.x += dt * 9; grp.rotation.z += dt * 6; }
@@ -1696,6 +1844,8 @@ export class View {
         m.acc = (m.acc || 0) + dt;
         while (m.acc > 0.02) { m.acc -= 0.02; this.trailDrop(wx(p.x) - p.dx * m.acc * p.speed, p.h, wz(p.y) - p.dy * m.acc * p.speed, [0x4aa8ff, 0xcdeeff, 0xffffff, 0x7cc4ff], 1.2, 0.8); }
       } else if (p.kind === 'cereal') { grp.rotation.x += dt * 5; grp.rotation.y += dt * 3.5; grp.rotation.z += dt * 2;                         // tumbling cereal box
+      } else if (p.kind === 'smoke') {                                                                                        // tumbling smoke canister, hissing a grey trail
+        grp.rotation.z += dt * 8; if (Math.random() < dt * 45) this.puff(p.x, p.y, p.h + 0.1, 0xd5d8de, 0.9, 0.4, 0.7);
       } else if (p.kind === 'ice') { grp.rotation.y += dt * 9; grp.rotation.x += dt * 5;
       } else grp.rotation.y += dt * 12;
       if (p.lob && (p.kind === 'bomb' || p.kind === 'molo')) {                                                                // landing warning for the burglars' bombs only
@@ -1714,7 +1864,7 @@ export class View {
       if (x >= 1) this.pops.delete(id); else this.pops.set(id, t);
     }
     this.stepDying(dt);
-    for (const [id, m] of this.meshes) if (!seen.has(id)) { if (id === this.hoverId) { this.hoverId = null; this.outline = []; } this.dyn.remove(m.group); if (m.mark) { this.scene.remove(m.mark); m.mark.material.dispose(); } if (m.warn) this.scene.remove(m.warn); this.meshes.delete(id); }
+    for (const [id, m] of this.meshes) if (!seen.has(id)) { if (id === this.hoverId) { this.hoverId = null; this.outline = []; } this.dyn.remove(m.group); if (m.mark) { this.scene.remove(m.mark); m.mark.material.dispose(); } if (m.fireMat) m.fireMat.dispose(); this.meshes.delete(id); }
 
     // doors swing open for anybody walking up to them
     if (this.doors) for (const d of this.doors) {
@@ -1831,12 +1981,31 @@ export class View {
       if (d.t >= 0.8) { this.enemyFlash(d.m, 0); this.dyn.remove(d.group); L.splice(i, 1); }
     }
   }
+  // Machine health feedback, no warning sign any more:
+  //  - overused (worn) or low health  -> amber glow that pulses (faster and brighter the worse it gets)
+  //  - broken, fuse burning (near exploding) -> red glow pulse that speeds up as the fuse runs down
+  //  - about to explode (last FUSE_DANGER seconds) -> red pulse + a flickering fire outline (smoke and flames come from updTower)
   glowItem(o, m, time) {
-    const r = o.broken ? 0 : o.maxhp ? o.hp / o.maxhp : 1, noGlow = o.kind !== 'tower' || o.type === 'gum', lvl = noGlow ? 0 : r < 0.3 ? 2 : r < 0.6 ? 1 : 0, g = m.group;   // the damage pulse is only for attacking machines: no shelves, and no bubblegum machine (it keeps just its warning sign)
-    if (lvl === 0) {
+    const g = m.group, isT = o.kind === 'tower', id = o.id || 0, hpR = o.maxhp ? o.hp / o.maxhp : 1;
+    let mode = 0, sev = 0;
+    if (isT && o.broken && o.fuse != null) { mode = 2; sev = Math.max(0, Math.min(1, 1 - o.fuse / TOWER_FUSE)); }
+    else if (isT && !o.broken) {
+      const worn = o.wear > 0.7 ? 0.2 + 0.8 * Math.min(1, (o.wear - 0.7) / 0.3) : 0, hurt = hpR < 0.6 ? 0.2 + 0.8 * Math.min(1, (0.6 - hpR) / 0.6) : 0;
+      sev = Math.max(worn, hurt); if (sev > 0) mode = 1;
+    }
+    const fireOn = mode === 2 && o.fuse < FUSE_DANGER;
+    if (fireOn) {
+      if (!m.fireOl) { m.fireMat = new THREE.MeshBasicMaterial({ color: 0xff6a14, side: THREE.BackSide }); m.fireOl = this.outlineMeshes(g, m.fireMat, 0.2); }
+      const f = 0.5 + 0.25 * Math.sin(time * 31 + id) + 0.25 * Math.sin(time * 17.3 + id * 2);   // flicker between deep red-orange and yellow
+      m.fireMat.color.setRGB(1, 0.2 + 0.65 * f, 0.03 + 0.12 * f);
+    } else if (m.fireOl) {
+      for (const x of m.fireOl) x.parent && x.parent.remove(x);
+      m.fireOl = null; if (m.fireMat) { m.fireMat.dispose(); m.fireMat = null; }
+    }
+    if (mode === 0) {
       if (m.glowing) {
         g.traverse(x => { if (x.userData.origMat) { if (x.material !== x.userData.origMat) x.material.dispose(); x.material = x.userData.origMat; delete x.userData.origMat; } });
-        m.glowing = false; if (m.glowPop) { g.scale.set(1, 1, 1); m.glowPop = false; }
+        m.glowing = false;
       }
       return;
     }
@@ -1850,17 +2019,10 @@ export class View {
       }
       mats.push(x.material);
     });
-    const id = o.id || 0;
     let k, col;
-    if (lvl === 1) { k = 0.12 + 0.28 * (0.5 + 0.5 * Math.sin(time * 4 + id)); col = [1, 0.62, 0.12]; }
-    else { k = Math.floor(time * 7 + id) % 2 ? 0.95 : 0.1; col = [1, 0.12, 0.08]; }
+    if (mode === 1) { k = 0.1 + (0.22 + 0.3 * sev) * (0.5 + 0.5 * Math.sin(time * (3 + 3 * sev) + id)); col = [1, 0.62, 0.12]; }
+    else { k = 0.12 + 0.85 * (0.5 + 0.5 * Math.sin(time * (5 + 14 * sev) + id)); col = [1, 0.1, 0.06]; }
     for (const mt of mats) mt.emissive.setRGB(col[0] * k, col[1] * k, col[2] * k);
-    // popping: a quick squash-and-stretch once a second (only when no other animation owns the scale)
-    const busy = (m.kick > 0) || (m.pop > 0) || m.popping || this.pops.has(o.id);
-    if (lvl === 2 && !busy) {
-      const ph = (time * 1.3 + id * 0.37) % 1, s = ph < 0.35 ? Math.sin(ph / 0.35 * Math.PI) : 0;
-      g.scale.set(1 + 0.07 * s, 1 + 0.13 * s, 1 + 0.07 * s); m.glowPop = true;
-    } else if (m.glowPop && !busy) { g.scale.set(1, 1, 1); m.glowPop = false; }
   }
 
   updTower(t, m, dt) {
@@ -1876,12 +2038,21 @@ export class View {
       m.kick -= dt; const k = Math.max(0, m.kick) / 0.18;
       grp.scale.set(1 + 0.07 * k, 1 - 0.06 * k, 1 + 0.07 * k);
     }
-    // wear & damage feedback: smoke when worn out, tilted + smoking when broken, shake when hit, '!' sign
+    // wear & damage feedback: smoke when worn out, tilted + smoking when broken, shake when hit (the glow lives in glowItem)
     const top = grp.userData.top || 1.2, wear = t.wear || 0;
     m.fxT = (m.fxT || 0) - dt;
     if (t.broken) {
       grp.rotation.z = 0.14; grp.rotation.x = -0.06;
       if (m.fxT <= 0) { m.fxT = 0.1; this.puff(t.x, t.y, top * 0.7, 0x2a2a38, 1.3, 0.8, 1); if (Math.random() < 0.3) this.burst(t.x, t.y, top * 0.6, 0xffee58, 1, 1.4, 0.6); }
+      if (t.fuse != null && t.fuse < FUSE_DANGER) {   // about to explode: thick smoke + flames licking up the item's edges
+        m.fireT = (m.fireT || 0) - dt;
+        if (m.fireT <= 0) {
+          m.fireT = 0.04;
+          const side = Math.random() < 0.5 ? -0.46 : 0.46, along = (Math.random() - 0.5) * 0.92, h = 0.1 + Math.random() * top;
+          if (Math.random() < 0.5) this.fireBit(t.x + side, h, t.y + along, 1.1, 0.5); else this.fireBit(t.x + along, h, t.y + side, 1.1, 0.5);
+          if (Math.random() < 0.45) this.puff(t.x, t.y, top * (0.8 + Math.random() * 0.3), 0x1c1c26, 1.7, 1.2, 1.2);
+        }
+      }
     } else {
       grp.rotation.z = 0; grp.rotation.x = 0;
       if (wear > 0.7 && m.fxT <= 0) { m.fxT = 0.55 - (wear - 0.7) * 1.0; this.puff(t.x, t.y, top * 0.8, 0x777788, 1, 0.7, 0.9); }
@@ -1896,19 +2067,6 @@ export class View {
         m.sT = 0.08; this.puff(t.x, t.y, top * 0.9, 0xe6ecf0, 1.2, 1.1, 0.9);
         if (Math.random() < 0.4) this.fireBit(t.x + (Math.random() - 0.5) * 0.4, top * 0.7, t.y + (Math.random() - 0.5) * 0.4, 0.7, 0.4);
       }
-    }
-    if (t.kind === 'tower') {
-      if (!m.warn) {
-        const w = new THREE.Group(); const c = this.basic(0xffffff);
-        const a = new THREE.Mesh(this.box, c); a.scale.set(0.1, 0.22, 0.04); a.position.y = 0.08; w.add(a);
-        const b = new THREE.Mesh(this.box, c); b.scale.set(0.1, 0.1, 0.04); b.position.y = -0.1; w.add(b);
-        m.warn = w; m.warnParts = [a, b]; this.scene.add(w);
-      }
-      const show = t.broken || wear > 0.7;
-      const blink = t.broken && t.fuse != null ? (t.fuse < 2 ? 80 : 150) : 280;   // the closer the explosion, the faster it blinks
-      m.warn.visible = show && Math.floor(performance.now() / blink) % 2 === 0;
-      m.warn.position.set(wx(t.x), top + 0.4, wz(t.y)); m.warn.quaternion.copy(this.camera.quaternion);
-      const col = this.basic(t.broken ? 0xff3b3b : 0xffb703); m.warnParts[0].material = col; m.warnParts[1].material = col;
     }
     if ((!prop || t.type === 'micro' || t.type === 'coffee' || t.type === 'noodle' || t.type === 'eggtray') && t.facing !== undefined) {   // vending / hot dog / fridge / microwave: whole machine turns to its open side
       if (m.face === undefined) m.face = t.facing;
@@ -1953,8 +2111,9 @@ export class View {
     if (e.wind > 0) u.body.rotation.z = Math.sin(time * 42) * 0.14;
     u.hold.visible = e.wind > 0 && !!e.pending && (e.pending.kind === 'bomb' || e.pending.kind === 'barrage');
     if (u.hold.visible) { u.hold.position.y = (1.1 + (0.55 - e.wind) * 0.3) * u.big; u.hold.children[1].visible = Math.floor(time * 30) % 2 === 0; }
-    grp.position.y = (e.air || 0) * 0.9;                                   // riders jumping off the motorbike
-    if (u.bottle) { const up = e.wind > 0 && e.pending && e.pending.kind === 'molo'; u.bottle.position.set(up ? 0.1 : 0.2, up ? 0.95 + Math.sin(time * 30) * 0.02 : 0.3, up ? 0 : 0.05); }   // bottle held up while winding up
+    grp.position.y = (e.air || 0) * 0.9 + (e.fall || 0);                    // riders jumping off the motorbike / the Door Robber dropping from the sky
+    if (e.fall > 0 && Math.random() < dt * 45) this.puff(e.x, e.y, e.fall + 0.9, 0xd5d8de, 1, 0.1, 0.45);
+    if (u.bottle) { const up = e.wind > 0 && e.pending && (e.pending.kind === 'molo' || e.pending.kind === 'raidfire'); u.bottle.position.set(up ? 0.1 : 0.2, up ? 0.95 + Math.sin(time * 30) * 0.02 : 0.3, up ? 0 : 0.05); }   // bottle held up while winding up
     if (u.batPivot) {                                                        // bat raised while winding up, then swung
       const smashing = e.wind > 0 && e.pending && e.pending.kind === 'smash', sw2 = e.swing > 0 ? e.swing / 0.3 : 0;
       u.batPivot.rotation.x = smashing ? -2.3 : sw2 > 0 ? -2.3 + (1 - sw2) * 3.5 : 0;

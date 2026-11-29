@@ -263,6 +263,7 @@ function ambTick(dt) {
 // ---------- state ----------
 const view = new View($('stage'), $('view'));
 let game = null, running = false, selected = null /* build item id */, pickedTower = null, preview = null, hover = null, speed = 1, paused = false;
+let multiMode = false, multi = [], multiMove = false, bulkSell = false, mbox = null;   // mbox = the drag-box being drawn;   // multi-select: picked items, and the 'tap where the group goes' step
 let moving = null, drag = null;   // moving = the owned item being relocated (tap a new spot, or drag it there)
 pxifyStatic();
 
@@ -301,7 +302,7 @@ function newStore(fresh = false, sandbox = false) {
   if (sandbox) devSetup(game);
   else if (save.run) { try { game.restore(save.run); } catch (e) { save.run = null; game = new Game({ meta: save.levels }); game.on = onEvent; } }
   view.setGame(game); view.menu = true; view.tod = 0; view.resetView();
-  running = false; selected = null; pickedTower = null; moving = null; drag = null; preview = null; speed = 1;
+  running = false; selected = null; pickedTower = null; moving = null; drag = null; preview = null; speed = 1; resetMulti();
   $('speed').textContent = '1x'; setPaused(false);
   $('hud').classList.add('off'); $('info').classList.add('off'); $('dock').classList.add('off'); $('skillSlots').classList.add('off'); closeTray(); setTab('stocks'); $('title').classList.remove('off', 'pop', 'slotsOut'); closeSlots(false); $('stage').classList.add('menu'); $('t-restart').classList.add('off');
   niQueue.length = 0; newItemEl.classList.remove('on'); newItemThen = null; newItemDay = 0;
@@ -480,7 +481,7 @@ function onEvent(type, d) {
     case 'move': break;
     case 'upgrade': sfx.upgrade(); break;
     case 'stock': sfx.restock(); break;
-    case 'sell': if (d.tower.broken !== 'destroyed') sfx.sell(); break;
+    case 'sell': if (d.tower.broken !== 'destroyed' && !bulkSell) sfx.sell(); break;
     case 'renovate': sfx.renovate(); break;
     case 'permit': sfx.unlock(); break;
     case 'hit': sfx.hit(); break;
@@ -522,11 +523,16 @@ function onEvent(type, d) {
     case 'shoot': sfx.shoot(d.tower.type); break;
     case 'kill': sfx.kill(); floatText(d.enemy.x, d.enemy.y, '+' + peso(d.cash)); if (d.enemy === bb.ref) { floatText(d.enemy.x, d.enemy.y, 'BOSS DOWN!', 'good', 2.4); sfx.win(); hideBossBanner(); } break;
     case 'bossSpawn': sfx.bossHorn(); showBossBanner(d.enemy, d.info); break;
+    case 'raidStart': sfx.bossHorn(); banner(`${d.info.icon} RAID — ${d.info.title}!`); break;
+    case 'raidEnd': sfx.win(); banner('✅ Raid over — now the rest of the night!'); break;
+    case 'robTornadoHit': sfx.crash(); floatText(d.x, d.y, '💥 CRASH!', 'bad', 1.8); break;
+    case 'robTornadoBurst': sfx.slam(); floatText(d.x, d.y, 'ROBBERS EVERYWHERE!', 'bad', 2.6); break;
     case 'aim': sfx.tick(); floatText(d.x, d.y, '🎯', 'bad', 1.3); break;
     case 'shotgun': sfx.shotgun(); break;
     case 'gunShot': sfx.gunShot(); break;
     case 'summon': sfx.summon(); floatText(d.x, d.y, d.label, 'bad', 2.4); break;
     case 'slamWarn': sfx.slamWarn(); break;
+    case 'doorFall': sfx.slamWarn(); break;
     case 'slam': sfx.slam(); floatText(d.x, d.y, 'SLAM!', 'bad', 1.9); break;
     case 'sodaRapid': sfx.upgrade(); floatText(d.tower.x, d.tower.y, 'RAPID FIRE!', 'good', 1.5); break;
     case 'overheat': sfx.warn(); floatText(d.tower.x, d.tower.y, 'OVERHEAT!', 'bad', 1.5); break;
@@ -590,16 +596,22 @@ const available = () => BUILD_ORDER.filter(id => game.isUnlocked(id));   // shel
 const trayCss = document.createElement('style');
 trayCss.textContent = `
 /* ===== the build card: a rounded RECEIPT with a hard pixel shadow, pinned on the right above the whole dock (restock / speed / OPEN STORE). always on screen ===== */
-#tray{position:fixed;left:auto;top:auto;right:var(--r,8px);bottom:var(--b,90px);z-index:5;width:var(--w,340px);height:var(--h,600px);animation:bpDrop .3s steps(5)}
+#tray{position:fixed;left:auto;top:auto;right:var(--r,8px);bottom:var(--b,90px);z-index:5;width:var(--w,340px);height:var(--h,600px);translate:0 0;opacity:1;transition:translate .5s cubic-bezier(.34,1.56,.64,1),opacity .25s ease,visibility 0s}
 @keyframes bpDrop{from{opacity:0;translate:0 14px}}
 #tray.off{display:none!important}
+#tray.folded{translate:calc(100% + 90px) 0;opacity:0;visibility:hidden;pointer-events:none;transition:translate .34s cubic-bezier(.55,0,.8,.3),opacity .3s ease .04s,visibility 0s linear .36s}
+#tray .bpTab.bpX{--tc:#ff5a5f;height:64px;flex:0 1 64px;padding-right:14px;justify-content:center}
+#tray .bpTab.bpX .xg{font:700 26px/1 var(--cf);transform:none}
+#tray .bpTab.bpX:hover{transform:translateX(-4px);filter:none}
 #tray,#tray *,#modal,#card{scrollbar-width:none;-ms-overflow-style:none}
 #tray::-webkit-scrollbar,#tray *::-webkit-scrollbar,#modal::-webkit-scrollbar,#card::-webkit-scrollbar{display:none;width:0;height:0}
 #skillSlots.dayHide{display:none!important}
 /* dock buttons (restock / speed / OPEN STORE): squarer corners + hard pixel shadow, matching the receipt card */
-#dock #restockAll,#dock #speed,#dock #go{border-radius:14px;box-shadow:4px 4px 0 rgba(0,0,0,.65);white-space:nowrap;transition:transform .1s,box-shadow .1s,filter .15s}
+#dock #restockAll,#dock #speed,#dock #multiSel,#dock #go{border-radius:14px;box-shadow:4px 4px 0 rgba(0,0,0,.65);white-space:nowrap;transition:transform .1s,box-shadow .1s,filter .15s}
 #dock #go{padding:14px 22px;min-width:0}
-#dock #restockAll:active:not(:disabled),#dock #speed:active:not(:disabled),#dock #go:active:not(:disabled){transform:translate(3px,3px);box-shadow:1px 1px 0 rgba(0,0,0,.65)}
+#dock #restockAll:active:not(:disabled),#dock #speed:active:not(:disabled),#dock #multiSel:active:not(:disabled),#dock #go:active:not(:disabled){transform:translate(3px,3px);box-shadow:1px 1px 0 rgba(0,0,0,.65)}
+#dock #multiSel{min-width:44px;font-size:18px;line-height:1}
+#dock #multiSel.on{filter:brightness(1.2);outline:3px solid #ffd23f;outline-offset:1px}
 /* defeat screen: centred text on top of everything, gameplay dims + blurs in behind it, no container */
 body.lostOpen #modal{z-index:45;background:rgba(8,5,16,.62);-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px);animation:lostFade .7s ease-out both}
 body.lostOpen #card{background:none!important;border:0!important;box-shadow:none!important;clip-path:none!important;border-radius:0!important;padding:0!important;max-width:min(640px,92vw);text-align:center;overflow:visible;animation:lostText .7s .3s cubic-bezier(.2,.8,.3,1) both}
@@ -717,6 +729,7 @@ body.lostOpen #card .row{justify-content:center;max-width:440px;margin-left:auto
 `;
 document.head.appendChild(trayCss);
 $('tray').innerHTML = `<nav class="bpTabs">
+    <button class="bpTab bpX" id="tabHide" title="Hide the receipt"><span class="xg">✕</span></button>
     <button class="bpTab on" id="subSell" style="--tc:#ff9a4a" title="Shelves and turrets"><span>🛒</span><span class="tl">ITEMS</span></button>
     <button class="bpTab" id="subSkill" style="--tc:#8fc2ff" title="Skill items: mop, shaken cola, cigarettes"><span>⚡</span><span class="tl">SKILLS</span></button>
     <button class="bpTab" id="tabReno" style="--tc:#6fe3a8" title="Permit, store size and item limits"><span>📜</span><span class="tl">STATUS</span></button>
@@ -859,7 +872,8 @@ $('skillSlots').addEventListener('click', e => {
 // the build card is always on the right side (above OPEN STORE), so it's never a modal: no open / close, just tabs.
 let trayTab = 'stocks', panelFolded = false, panelTouched = false;
 const trayOpen = () => false;   // kept for the popups / tutorial: the card never blocks the store, so it never counts as "open"
-function openTray() { panelFolded = false; placeBuild(); refresh(); }
+function openTray() { setPanelFolded(false); refresh(); }
+function setPanelFolded(f) { panelFolded = !!f; const b = $('rcToggle'); if (b) { b.classList.toggle('on', !panelFolded); b.setAttribute('aria-pressed', String(!panelFolded)); } placeBuild(); }
 function closeTray() { /* the card stays put: selecting an item leaves it in view */ }
 function setTab(tab) {
   trayTab = tab; syncTabs();
@@ -900,25 +914,30 @@ function renderReno() {
     else { sfx.bad(); if (!rChk.ok) banner(rChk.reason); }
   };
 }
+$('tabHide').onclick = () => setPanelFolded(true);
+$('rcToggle').onclick = () => { setPanelFolded(!panelFolded); sfx.click && sfx.click(); };
 $('tabReno').onclick = () => setTab('reno');
 $('tabShop').onclick = () => setTab('shop');
 // every click on a bookmark restarts its ease pop
-document.querySelectorAll('#tray .bpTab').forEach(b => b.addEventListener('click', () => { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }));
+document.querySelectorAll('#tray .bpTab:not(.bpX)').forEach(b => b.addEventListener('click', () => { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }));
 $('tray').addEventListener('pointerdown', () => { panelTouched = true; });
 // pin the card to the right side, right above the OPEN STORE button, and shrink it to the room there is
 const BP_W = 400, BP_H = 620, TAB_W = 60;   // TAB_W = how far the bookmark tabs stick out to the left
+function setReserveSmooth(v) { view.setReserve(v); }   // view.js glides the camera frame itself
 function placeBuild() {
   const t = $('tray'), dock = $('dock');
   const r = dock.getBoundingClientRect();   // anchored above the WHOLE dock, so it never covers restock / speed / OPEN STORE
-  const show = !!game && running && !dock.classList.contains('off') && r.width > 0 && !panelFolded;
+  const show = !!game && running && !dock.classList.contains('off') && r.width > 0;
   t.classList.toggle('off', !show);
+  t.classList.toggle('folded', panelFolded);
+  const tgH = 0;   // the receipt button only shows while the card is hidden, so it never shares the space
   const mR = Math.max(6, innerWidth - r.right);
-  const hidden = !game || !running || panelFolded || dock.classList.contains('off');   // really hidden (menu / folded) vs just measured at 0 for a moment
-  if (!show) { if (r.width) document.documentElement.style.setProperty('--bpx', Math.round(innerWidth - r.left + 14) + 'px'); if (hidden) view.setReserve(0); return; }
+  const hidden = !game || !running || dock.classList.contains('off');   // really hidden (menu / folded) vs just measured at 0 for a moment
+  if (!show) { if (r.width) document.documentElement.style.setProperty('--bpx', Math.round(innerWidth - r.left + 14) + 'px'); if (hidden) setReserveSmooth(0); return; }
   // responsive receipt: pick a READABLE text scale, then give the card whatever real width / height is free (it reflows instead of shrinking)
   const keyS = innerWidth + 'x' + innerHeight + ':' + Math.round(dock.offsetHeight / 2);
   if (placeBuild.key !== keyS) { placeBuild.key = keyS; placeBuild.top = r.top; }   // the dock top only changes with the screen, not with the labels
-  const availH = Math.max(150, placeBuild.top - 10 - 52);                // from under the mute / pause buttons down to the dock
+  const availH = Math.max(150, placeBuild.top - 10 - 52 - tgH);                // from under the mute / pause buttons down to the dock
   let k = Math.max(0.85, Math.min(1, innerHeight / 760));                // text scale: 1 on PC / iPad, ~.85 on phones
   const frac = innerWidth < 800 ? 0.42 : 0.36;                           // share of the screen width the card may take
   const W0 = Math.min(BP_W * k, innerWidth * frac - TAB_W * k * 0.8), H0 = Math.min(BP_H * k, availH);
@@ -929,8 +948,9 @@ function placeBuild() {
   t.style.setProperty('--w', (LW * k).toFixed(1) + 'px'); t.style.setProperty('--h', (LH * k).toFixed(1) + 'px');
   const used = (LW * k) + 50 * k + mR + 8;                                // card + the tabs that stick out on its left
   document.documentElement.style.setProperty('--bpx', Math.round(used + 6) + 'px');   // Sara stays left of the card
-  t.style.setProperty('--r', mR + 'px'); t.style.setProperty('--b', Math.max(6, innerHeight - r.top + 10) + 'px');
-  view.setReserve(used - 34 * k);   // the store is re-framed in the space LEFT of the receipt (its tabs may overlap the store's edge a little)
+  t.style.setProperty('--r', mR + 'px'); t.style.setProperty('--b', Math.max(6, innerHeight - r.top + 10 + tgH) + 'px');
+  if (panelFolded) { document.documentElement.style.setProperty('--bpx', Math.round(innerWidth - r.left + 14) + 'px'); setReserveSmooth(0); return; }
+  setReserveSmooth(used - 34 * k);   // the store is re-framed in the space LEFT of the receipt (its tabs may overlap the store's edge a little)
 }
 window.addEventListener('resize', placeBuild);
 window.addEventListener('orientationchange', () => setTimeout(placeBuild, 300));
@@ -947,12 +967,13 @@ function renderTabletStatus() { placeBuild(); }
 let touchUI = false;
 $('view').addEventListener('pointerdown', e => { touchUI = e.pointerType !== 'mouse'; }, true);
 function refresh() {
+  if (multiMode && selected) setMultiMode(false, true);   // picking something to build ends multi-select
   if (touchUI && game) view.setHover(moving || pickedTower || null);
   if (!game) return;
   $('lives').textContent = game.lives; $('cash').textContent = pesoN(game.cash);
   const ck = game.clock();
   setHTML($('hour'), `${ck.icon} ${ck.text}`);
-  $('waveTxt').textContent = game.phase === 'wave' ? (game.subWaves > 1 ? `NIGHT ${game.wave + 1} · WAVE ${game.subWave}/${game.subWaves}` : `NIGHT ${game.wave + 1}`) : `DAY ${game.wave + 1}`;
+  $('waveTxt').textContent = game.phase === 'wave' ? (game.raid ? `NIGHT ${game.wave + 1} · RAID` : game.subWaves > 1 ? `NIGHT ${game.wave + 1} · WAVE ${game.subWave}/${game.subWaves}` : `NIGHT ${game.wave + 1}`) : `DAY ${game.wave + 1}`;
   $('clock').classList.toggle('night', game.isNight);
   const rs = $('restockAll'), cost = game.restockCost();
   $('rsCost').textContent = pesoN(cost); rs.disabled = cost === 0 || game.cash < cost || game.phase === 'lost';   // restock-all only when you can afford the whole refill
@@ -975,7 +996,9 @@ function refresh() {
   else if (game.phase === 'evening') setGo('gold', false, OPEN);                      // tapping still skips the wait for night
   else setGo('', true, OPEN);                                                          // store already open / night / lost
   musicWant = !running ? null : game.phase === 'wave' ? 'night' : game.phase === 'lost' ? null : 'day';
+  view.setMulti(multiMode ? multi : []);
   renderInfo();
+  view.setMulti(multiMode ? multi : []);
   renderReno(); renderSlots(); renderTabletStatus();
   $('skillSlots').classList.toggle('dayHide', game.phase !== 'wave' && !game.sandbox);   // skill items only work at night
   view.setRange(...rangeFor());
@@ -1036,7 +1059,22 @@ function renderInfo() {
   if (!game || !running || game.phase === 'lost' || trayOpen()) { hidePop(); return; }
   let html = '', at = null, key = '';
   if (moving && ![...game.towers, ...game.shelves, ...game.traps].includes(moving)) { moving = null; drag = null; preview = null; view.setCursor(null); }
-  if (moving) {   // relocating: touch gets a confirm / cancel right on the target spot; mouse just clicks the spot
+  if (multiMode) {   // multi-select: one pop-up for the whole group. Move + sell only, never upgrade.
+    const all = [...game.towers, ...game.shelves, ...game.traps]; multi = multi.filter(t => all.includes(t));
+    if (multiMove && !multi.length) multiMove = false;
+    if (multiMove) {
+      if (preview) {
+        const a = multiAnchor(), ok = game.canMoveGroup(multi, preview.x - a.x, preview.y - a.y).ok;
+        at = [preview.x, preview.y, 1.3];
+        html = `<div class="hd">Move ${multi.length} items here?</div><div class="row">${pbtn('gmvok', '✔', '', !ok, 'green')}${pbtn('gmvno', '✖', '', false, 'gray')}</div>`;
+      } else { hidePop(); return; }
+    } else if (multi.length) {
+      let val = 0, canMv = true, cx = 0, cy = 0;
+      for (const t of multi) { if (!(t.kind === 'shelf' && !t.placed)) val += game.sellValue(t); if (!game.canMoveItem(t)) canMv = false; cx += t.x; cy += t.y; }
+      at = [cx / multi.length, cy / multi.length, 2.1];
+      html = `<div class="hd">${multi.length} selected</div><div class="row">${pbtn('gmov', '✥', 'MOVE', !canMv, 'blue')}${pbtn('gsell', '💰', peso(val), false, 'red')}${pbtn('gclr', '✖', 'CLEAR', false, 'gray')}</div>`;
+    } else { hidePop(); return; }
+  } else if (moving) {   // relocating: touch gets a confirm / cancel right on the target spot; mouse just clicks the spot
     if (preview && !(drag && drag.on)) {
       at = [preview.x, preview.y, 1.3];
       html = `<div class="hd">Move ${ITEMS[moving.type || 'shelf'].name} here?</div><div class="row">${pbtn('mvok', '✔', '', !game.canMove(moving, preview.x, preview.y).ok, 'green')}${pbtn('mvno', '✖', '', false, 'gray')}</div>`;
@@ -1074,6 +1112,7 @@ function renderInfo() {
 pop.addEventListener('click', e => {
   const b = e.target.closest('button[data-a]'); if (!b || b.disabled || !game) return;
   const t = pickedTower, a = b.dataset.a;
+  if (a[0] === 'g') { groupAct(a); refresh(); return; }
   if (a === 'rst') { if (!game.restock(t)) sfx.bad(); }
   else if (a === 'sell') { if (t.kind === 'trap') sfx.sell(); game.sell(t); pickedTower = null; }
   else if (a === 'upg') { if (!game.upgrade(t)) sfx.bad(); }
@@ -1087,6 +1126,47 @@ pop.addEventListener('click', e => {
   else if (a === 'mvno') { moving = null; preview = null; view.setCursor(null); }
   refresh();
 });
+// ---------- multi-select ----------
+// the item closest to the middle of the group is the 'handle': the spot you tap is where it lands, everything else keeps its offset to it
+function multiAnchor() {
+  if (!multi.length) return null;
+  const cx = multi.reduce((s, t) => s + t.x, 0) / multi.length, cy = multi.reduce((s, t) => s + t.y, 0) / multi.length;
+  return multi.reduce((b, t) => Math.hypot(t.x - cx, t.y - cy) < Math.hypot(b.x - cx, b.y - cy) ? t : b, multi[0]);
+}
+function showGroupGhost(c) {
+  view.setCursor(null);
+  if (!c || !multi.length) { view.setGhost(null); return; }
+  const a = multiAnchor(), dx = c.x - a.x, dy = c.y - a.y;
+  view.setGhost(multi.map(t => [t.x + dx, t.y + dy, fpOf(t.type || 'shelf')]), game.canMoveGroup(multi, dx, dy).ok);
+}
+function endGroupMove() { multiMove = false; preview = null; view.setGhost(null); view.setCursor(null); sfx.place(); }   // the items stay selected at their new spots
+function groupAct(a) {
+  if (a === 'gmov') {
+    if (multi.length && multi.every(t => game.canMoveItem(t))) { multiMove = true; preview = null; view.setCursor(null); banner('✥ Tap where the group should go'); } else sfx.bad();
+  } else if (a === 'gmvok') {
+    const an = multiAnchor();
+    if (multiMove && preview && an && game.moveGroup(multi, preview.x - an.x, preview.y - an.y)) endGroupMove(); else sfx.bad();
+  } else if (a === 'gmvno') { multiMove = false; preview = null; view.setGhost(null); view.setCursor(null); }
+  else if (a === 'gsell') {
+    bulkSell = true; const got = game.sellGroup(multi); bulkSell = false;
+    if (got > 0) sfx.sell(); else sfx.bad();
+    multi = []; multiMove = false; preview = null; view.setGhost(null); view.setCursor(null);
+  } else if (a === 'gclr') { multi = []; multiMove = false; preview = null; view.setGhost(null); }
+}
+function resetMulti() {
+  multiMode = false; multi = []; multiMove = false; mbox = null;
+  if (view) view.setBoxGrid(null);
+  const b = $('multiSel'); if (b) b.classList.remove('on');
+  if (view) { view.setMulti([]); view.setGhost(null); }
+}
+function setMultiMode(on, quiet) {
+  if (!!on === multiMode) return;
+  if (on) { selected = null; pickedTower = null; moving = null; drag = null; preview = null; view.setCursor(null); view.setHover(null); banner('☑ Multi-select: tap items or drag a box. Camera is locked.'); multiMode = true; }
+  else resetMulti();
+  $('multiSel').classList.toggle('on', multiMode);
+  view.setRange(null, 0);
+  if (!quiet) refresh();
+}
 // finish a move: the item stays picked so its buttons pop up again at the new spot
 function endMove() { pickedTower = moving; moving = null; drag = null; preview = null; view.setCursor(null); sfx.place(); }
 window.addEventListener('resize', () => game && refresh());
@@ -1098,7 +1178,7 @@ const cv = $('view');
 // a mouse over bare floor is simply "nothing". Placing / moving works on floor cells; touch keeps the forgiving floor cell.
 function pickAt(e) {
   const at = c => c && (game.towerAt(c.x, c.y) || game.shelfAt(c.x, c.y) || game.trapAt(c.x, c.y));
-  if (!selected && !moving) {
+  if (!selected && !moving && !multiMove) {
     const ia = view.pickItem(e.clientX, e.clientY);
     if (ia) return { c: { x: ia.x, y: ia.y }, item: ia.item };
     const c = view.pick(e.clientX, e.clientY);
@@ -1110,7 +1190,8 @@ function pickAt(e) {
 cv.addEventListener('pointermove', e => {
   if (e.pointerType !== 'mouse' || !game || !running) return;
   const pk = pickAt(e); hover = pk.c;
-  view.setHover(pk.item || null);
+  view.setHover(multiMove ? null : pk.item || null);
+  if (multiMove) { showGroupGhost(hover); view.setRange(null, 0); return; }
   if (moving && hover) view.setCursor(hover, game.canMove(moving, hover.x, hover.y).ok, fpOf(moving.type || 'shelf'));
   else if (selected && hover) view.setCursor(hover, game.canPlace(selected, hover.x, hover.y).ok, fpOf(selected)); else view.setCursor(null);
   view.setRange(...rangeFor());
@@ -1141,6 +1222,21 @@ function cvDown(e) {
   const pk = pickAt(e), c = pk.c;
   if (!c) return;
   const existing = pk.item;
+  if (multiMode) {
+    if (multiMove) {   // tap where the group should go (touch: first tap previews, the check mark confirms)
+      const a = multiAnchor(), dx = c.x - a.x, dy = c.y - a.y, touch = e.pointerType !== 'mouse';
+      if (touch && !(preview && preview.x === c.x && preview.y === c.y)) { preview = c; showGroupGhost(c); refresh(); return; }
+      if (game.moveGroup(multi, dx, dy)) endGroupMove();
+      else { sfx.bad(); floatText(c.x, c.y, game.canMoveGroup(multi, dx, dy).reason, 'bad'); }
+      refresh(); return;
+    }
+    if (existing) {   // tap an item to add it, tap it again to take it out
+      if (!game.canMoveItem(existing) && existing.kind === 'shelf' && !existing.placed) { sfx.bad(); return; }   // the counter can't be moved or sold
+      const i = multi.indexOf(existing); if (i >= 0) multi.splice(i, 1); else multi.push(existing);
+      sfx.place();
+    }
+    refresh(); return;
+  }
   if (moving) {   // tap-to-move: pick the new spot (touch: first tap previews, the ✔ confirms)
     if (existing === moving) { moving = null; preview = null; view.setCursor(null); refresh(); return; }
     const touch = e.pointerType !== 'mouse';
@@ -1173,6 +1269,10 @@ const ptrs = new Map();   // active pointers on the canvas
 let tap = null, pinch = null, panning = false;
 cv.addEventListener('pointerdown', e => {
   if (!game || !running || game.phase === 'lost') return;
+  if (multiMode) {   // camera pan + zoom are off: dragging draws a selection box instead
+    if (e.button === 0 || e.pointerType !== 'mouse') { mbox = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, on: false, ev: e, a: view.pick(e.clientX, e.clientY), b: null }; try { cv.setPointerCapture(e.pointerId); } catch (_) {} }
+    return;
+  }
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (ptrs.size === 2) {   // second finger: pinch-zoom, forget any pending tap
     const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; tap = null; panning = true; return;
@@ -1207,14 +1307,44 @@ function ptrEnd(e, cancel) {
 cv.addEventListener('pointerup', e => ptrEnd(e, false));
 cv.addEventListener('pointercancel', e => ptrEnd(e, true));
 cv.addEventListener('contextmenu', e => e.preventDefault());
-cv.addEventListener('wheel', e => { if (!game || !running) return; e.preventDefault(); view.zoomBy(Math.exp(-e.deltaY * 0.0014)); }, { passive: false });
+// ---------- multi-select drag box: everything whose tile falls inside the box gets picked (added to the current selection) ----------
+function selectBox(b) {   // every item with a tile inside the grid box
+  const x0 = Math.min(b.a.x, b.b.x), x1 = Math.max(b.a.x, b.b.x), y0 = Math.min(b.a.y, b.b.y), y1 = Math.max(b.a.y, b.b.y);
+  let n = 0;
+  for (const t of [...game.towers, ...game.shelves, ...game.traps]) {
+    if (t.kind === 'shelf' && !t.placed) continue;   // the counter is not selectable
+    const cells = t.kind === 'trap' ? [[t.x, t.y]] : game.cellsOf(t);
+    if (cells.some(([cx, cy]) => cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1) && !multi.includes(t)) { multi.push(t); n++; }
+  }
+  if (n) sfx.place();
+  refresh();
+}
+cv.addEventListener('pointermove', e => {
+  if (!mbox || e.pointerId !== mbox.id) return;
+  mbox.x = e.clientX; mbox.y = e.clientY;
+  if (!mbox.on && !multiMove && Math.hypot(mbox.x - mbox.sx, mbox.y - mbox.sy) > 8) { mbox.on = true; hidePop(); }
+  if (!mbox.on) return;
+  const c = view.pick(e.clientX, e.clientY);
+  if (c) { if (!mbox.a) mbox.a = c; mbox.b = c; }
+  if (mbox.a && mbox.b) view.setBoxGrid(mbox.a, mbox.b);
+});
+function mboxEnd(e, cancel) {
+  if (!mbox || e.pointerId !== mbox.id) return;
+  const b = mbox; mbox = null; view.setBoxGrid(null); try { cv.releasePointerCapture(e.pointerId); } catch (_) {}
+  if (cancel || !game || !multiMode) return;
+  if (b.on) { if (b.a && b.b) selectBox(b); } else cvDown(b.ev);   // a plain tap toggles one item (or places the group)
+}
+cv.addEventListener('pointerup', e => mboxEnd(e, false));
+cv.addEventListener('pointercancel', e => mboxEnd(e, true));
+cv.addEventListener('wheel', e => { if (!game || !running) return; e.preventDefault(); if (multiMode) return; view.zoomBy(Math.exp(-e.deltaY * 0.0014)); }, { passive: false });
 window.addEventListener('keydown', e => { if (game && running && (e.key === 'v' || e.key === 'V') && !paused) view.resetView(); });   // V = recentre the camera
 window.addEventListener('keydown', e => {
   if (!game || !running) return;
   if (paused) { if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') $('pause').click(); return; }
   const i = parseInt(e.key, 10);
   const av = available();
-  if (i >= 1 && i <= av.length) { selected = av[i - 1]; pickedTower = null; moving = null; preview = null; closeTray(); refresh(); }
+  if (i >= 1 && i <= av.length) { if (multiMode) setMultiMode(false, true); selected = av[i - 1]; pickedTower = null; moving = null; preview = null; closeTray(); refresh(); }
+  else if (e.key === 'Escape' && multiMode) { if (multiMove) { multiMove = false; preview = null; view.setGhost(null); view.setCursor(null); refresh(); } else setMultiMode(false); }
   else if (e.key === 'Escape') { selected = null; pickedTower = null; moving = null; drag = null; preview = null; view.setCursor(null); refresh(); }
   else if (e.key === ' ' && (game.phase === 'prep' || game.phase === 'evening')) { e.preventDefault(); $('go').click(); }
   else if (e.key === 'p' || e.key === 'P') $('pause').click();
@@ -1229,6 +1359,12 @@ $('go').onclick = () => {
 };
 $('restockAll').onclick = () => { if (!game.restockAll()) sfx.bad(); refresh(); };
 $('speed').onclick = () => { speed = speed % 3 + 1; $('speed').textContent = speed + 'x'; };
+// multi-select button: sits right beside fast-forward
+{
+  const b = document.createElement('button'); b.id = 'multiSel'; b.type = 'button'; b.className = $('speed').className; b.title = 'Multi-select (move or sell several items)'; b.textContent = '☑';
+  $('speed').after(b);
+  b.onclick = () => { if (!game || !running || game.phase === 'lost') return; setMultiMode(!multiMode); };
+}
 function setPaused(v) {
   paused = v; $('pause').textContent = v ? '▶' : '❚❚'; $('pause').classList.toggle('on', v); $('pauseMenu').classList.toggle('off', !v); if (!v) pauseView(false);
 }
@@ -1345,7 +1481,7 @@ function showRestock() {
   tarotTimers.forEach(clearTimeout); tarotTimers = [];
   const perma = game.choices[0] && game.choices[0].perma;
   tarot.innerHTML = pxText(`<div class="tt"><div class="th">${perma ? '✨ PERMANENT CARD' : '📦 Morning delivery'} — day ${game.wave + 1}</div>
-    <div class="ts">${perma ? 'Lasts for this whole run (not kept in other saves). Pick one' : 'You survived night ' + game.wave + '. Pick a card'} · Till ${game.lives}/${game.maxLives}</div>
+    <div class="ts">${perma ? 'Boss defeated! This card lasts for the whole run (not kept in other saves). Pick one' : 'You survived night ' + game.wave + '. Pick a card'} · Till ${game.lives}/${game.maxLives}</div>
     <div class="t3d" id="t3d"></div><button class="tbtn" id="t-reroll" ${game.rerolls ? '' : 'disabled'}>🔄 Reroll (${game.rerolls})</button></div>`);
   tarot.classList.add('on');
   stage3d ||= createTarotStage();
@@ -1369,7 +1505,7 @@ function showLost(again = false) {
     <p style="font-size:18px;color:#ffcf4a">Paycheck: 💰 ${lastPay} <span class="lvl">(banked: ${save.bank})</span></p>
     <div class="row"><button class="pxb gold" id="m-retry">▶ Retry day ${game.wave + 1}</button></div>
     <div class="row" style="margin-top:8px"><button class="pxb" id="m-new">↻ Brand new store</button></div>`);
-  $('m-retry').onclick = () => { game.retryDay(); view.setGame(game); pickedTower = null; moving = null; preview = null; selected = null; view.setCursor(null); closeModal(); refresh(); };
+  $('m-retry').onclick = () => { game.retryDay(); view.setGame(game); resetMulti(); pickedTower = null; moving = null; preview = null; selected = null; view.setCursor(null); closeModal(); refresh(); };
   $('m-new').onclick = () => { save.shifts++; persist(); newStore(true); };
 }
 
@@ -1379,27 +1515,33 @@ const SARA_DIR = 'assets/sara/';   // Sara's pictures live here (see SARA_FILES)
 function hintBuild(id, cellOnly) {
   if (selected === id) return null;
   const sk = SKILLS.includes(id) ? 'skill' : 'sell';
-  if (panelFolded) return null;
+  if (panelFolded) return '#rcToggle';   // the receipt is hidden: pulse its button first
   if (trayTab !== 'stocks' || subTab !== sk) return sk === 'sell' ? '#subSell' : '#subSkill';
   return focusId === id && !cellOnly ? '#dAct' : `#trayGrid .sc[data-id="${id}"]`;
 }
 // say: [text, face?] lines with a NEXT button. task: Sara waits until done() is true.
+const openFirst = () => panelFolded ? 'Pindutin muna ang RECEIPT button sa kanang-ibaba para buksan ang resibo. 🧾' : null;
 const TUT = [
   { id: 'hello', say: [
     ['Ay, ikaw pala yung nag-apply kahapon! Buti naman dumating ka. 😄', 'point'],
     ['Ako si Sara. Ako ang magtuturo sa iyo ngayong unang araw. Madali lang ito, promise!'],
     ['Ganito ang takbo dito: sa umaga, mamimili ang mga customer. Pagdating ng gabi, papasok ang mga magnanakaw para nakawin ang kaha natin.'],
     ['Kaya unahin muna natin ang mga shelf. Doon kasi bumibili ang mga customer.'] ] },
-  { id: 'receipt', say: [
-    ['Nakikita mo ba ang resibo sa kanan, sa itaas ng OPEN STORE? 🧾', 'point'],
-    ['Diyan mo bibilhin ang lahat ng gamit sa tindahan. May apat na tab sa gilid nito: ITEMS, SKILLS, STATUS at SHOP.'],
+  { id: 'receipt', onEnter: () => setPanelFolded(true), say: [
+    ['Nakikita mo ba ang RECEIPT button sa kanang-ibaba, sa itaas ng OPEN STORE? 🧾', 'point'],
+    ['Itinago ko muna ang resibo para hindi ito nakaharang. Diyan mo bibilhin ang lahat ng gamit sa tindahan.'] ] },
+  { id: 'receiptOpen', task: () => 'Pindutin ang RECEIPT button sa kanang-ibaba para buksan ang resibo.',
+    done: () => !panelFolded, hint: () => '#rcToggle' },
+  { id: 'receiptTabs', say: [
+    ['Ayan! May apat na tab sa gilid ng resibo: ITEMS, SKILLS, STATUS at SHOP. Pindutin mo ang ✕ sa itaas kapag gusto mong itago ulit ito.', 'point'],
     ['Ganito ang paglalagay: una, piliin ang Shelf sa grid ng ITEMS. Pangalawa, pindutin ang BUILD sa ibaba ng resibo. Pangatlo, i-tap ang sahig kung saan mo ito gustong ilagay.'],
     ['Kapag nailagay na, i-tap mo ulit ang shelf para i-restock, ibenta, o ilipat gamit ang ✥ MOVE. Pwede mo rin siyang i-drag papunta sa ibang pwesto!'] ] },
-  { id: 'menu', task: () => 'Sa resibo, nasa ITEMS tab ang grid. Pindutin ang Shelf.',
+  { id: 'menu', task: () => openFirst() || 'Sa resibo, nasa ITEMS tab ang grid. Pindutin ang Shelf.',
     done: () => panelTouched || !!selected || game.shelves.length > 0, hint: () => hintBuild('shelf', true) },
-  { id: 'pick', task: () => 'Pindutin ang BUILD sa ibaba ng resibo para kunin ang Shelf.',
+  { id: 'pick', task: () => openFirst() || 'Pindutin ang BUILD sa ibaba ng resibo para kunin ang Shelf.',
     done: () => selected === 'shelf' || game.shelves.length > 0, hint: () => hintBuild('shelf') },
   { id: 'shelves', task: () => { const n = Math.min(5, game.shelves.length);
+      if (selected !== 'shelf' && openFirst()) return openFirst();
       return selected === 'shelf' ? `I-tap ang sahig para maglagay ng shelf: ${n}/5. Mag-iwan ng daanan para sa mga customer!` : `Piliin ulit ang Shelf sa resibo at pindutin ang BUILD: ${n}/5.`; },
     done: () => game.shelves.length >= 5, hint: () => hintBuild('shelf') },
   { id: 'open', say: [
@@ -1414,7 +1556,7 @@ const TUT = [
     ['Kaya ikaw na ang bahala magbantay sa tindahan! Bugbugin mo nang todo ang mga magnanakaw na yan, hanggang hindi na sila makabalik! Walang awa!', 'angry'],
     ['Maglagay ka ng Vending Machine malapit sa pinto, kung saan sila dadaan. Minarkahan ko na para sa iyo.'] ] },
   { id: 'vendTask', marks: true,
-    task: () => selected === 'cans' ? 'I-tap ang may markang sahig malapit sa pinto para ilagay ang Vending Machine.' : 'Sa resibo, piliin ang Vending Machine sa grid at pindutin ang BUILD, tapos ilagay ito malapit sa pinto.',
+    task: () => selected !== 'cans' && openFirst() ? openFirst() : selected === 'cans' ? 'I-tap ang may markang sahig malapit sa pinto para ilagay ang Vending Machine.' : 'Sa resibo, piliin ang Vending Machine sa grid at pindutin ang BUILD, tapos ilagay ito malapit sa pinto.',
     done: () => game.towers.some(t => t.type === 'cans'), hint: () => hintBuild('cans') },
   { id: 'bye', say: [
     ['Tahimik lang. Maririnig mo na sila, malapit na silang dumating.'],
@@ -1640,6 +1782,7 @@ function tutEnter(i) {
   if (i >= TUT.length) { tutEnd(true); return; }
   tut.i = i; tut.li = 0; save.tutStep = i; persist();
   const s = TUT[i];
+  if (s.onEnter) s.onEnter();
   if (s.say) tutSay(s.say[0][0], s.say[0][1]); else tutSay(s.task(), null);
 }
 function tutNext() {
@@ -1721,6 +1864,7 @@ function frame(now) {
 // ---------- DEV SANDBOX: press M on the title screen. Unlimited money, everything unlocked, summon bosses, open the store ----------
 var devPanel = null, devN = 1;
 const DEV_BOSSES = [['bombexpert', '💣 Bomb Expert'], ['gunslinger', '🔫 Gunslinger'], ['motoduo', '🏍️ Riding in Tandem'], ['doorrobber', '🚪 Door Robber']];
+const DEV_RAIDS = [['moto', '🏍️ Moto Raid'], ['fire', '🔥 Fire Incident'], ['tornado', '🌪️ Robber Tornado'], ['incident', '⚾ Robber Incident']];
 const DEV_FOES = [['sneak', 'Sneak'], ['runner', 'Runner'], ['vest', 'Vest'], ['bruiser', 'Bruiser'], ['jacket', 'Jacket'], ['molotov', 'Molotov'], ['moto', 'Motor Bandit'], ['bat', 'Bat']];
 function devSetup(g) {
   g.sandbox = true; g.unlocked = new Set(BUILD_ORDER); g.permit = MAX_PERMIT; g.cash = 999999; g.lives = 999; g.maxLives = 999;
@@ -1740,11 +1884,12 @@ function devAct(a, arg) {
   const g = game; if (!g || !g.sandbox) return;
   if (a === 'boss') devSummon(arg, true);
   else if (a === 'foe') devSummon(arg, false);
+  else if (a === 'raid') { if (devForceNight() && !g.raid) g.startRaid(arg); }
   else if (a === 'count') devN = devN === 1 ? 5 : devN === 5 ? 10 : 1;
   else if (a === 'open') { if (g.phase === 'prep') g.startDay(); else banner('The store is already open'); }
   else if (a === 'night') { if (g.phase === 'prep' || g.phase === 'morning') { g.customers = []; g.dayQueue = []; g.phase = 'evening'; } if (g.phase === 'evening') g.startWave(); }
-  else if (a === 'prep') { g.enemies = []; g.customers = []; g.dayQueue = []; g.spawnQueue = []; g.projectiles = []; g.fires = []; g.bombs = []; g.skills = []; g.zones = []; g.fruits = []; g.donuts = []; g.rolls = []; g.eggs = []; g.tornados = []; g.swirls = []; g.gapT = 0; if (g.phase !== 'restock') g.phase = 'prep'; hideBossBanner(true); }
-  else if (a === 'kill') { for (const e of g.enemies) e.dead = true; hideBossBanner(true); }
+  else if (a === 'prep') { g.enemies = []; g.customers = []; g.dayQueue = []; g.spawnQueue = []; g.projectiles = []; g.fires = []; g.bombs = []; g.skills = []; g.zones = []; g.fruits = []; g.donuts = []; g.rolls = []; g.eggs = []; g.tornados = []; g.robTornados = []; g.raid = null; g.swirls = []; g.gapT = 0; if (g.phase !== 'restock') g.phase = 'prep'; hideBossBanner(true); }
+  else if (a === 'kill') { for (const e of g.enemies) e.dead = true; g.robTornados = []; g.raid = null; g.fires = g.fires.filter(f => !f.foe); hideBossBanner(true); }
   else if (a === 'cards') { if (g.phase !== 'prep') { banner('Go back to prep to test cards'); return; } g.testChoices(arg); showRestock(); }
   else if (a === 'day') { g.wave = Math.max(0, g.wave + arg); }
   else if (a === 'heal') { for (const t of g.towers) if (t.kind === 'tower') { t.broken = null; t.fuse = null; t.wear = 0; t.hp = t.maxhp; t.warned = false; } for (const s of g.shelves) { s.hp = s.maxhp; s.units = g.capOf(s); } }
@@ -1779,6 +1924,7 @@ function devBuildPanel() {
     <div class="ds2">DAY</div><div class="dd">${btn('day', '◀', '', -1)}<b id="devDay">DAY 1</b>${btn('day', '▶', '', 1)}</div>
     <div class="ds2">CARDS (test draw)</div><div class="db">${btn('cards', '🎴 Random', 'go', 'random')}${btn('cards', '🌈 One of each', 'go', 'all')}${btn('cards', '🔵 Rare', '', 'rare')}${btn('cards', '🟣 Epic', '', 'epic')}${btn('cards', '🔥 Legendary', 'boss', 'legendary')}${btn('cards', '✨ Permanent', 'warn', 'perma')}</div>
     <div class="ds2">BOSSES</div><div class="db one">${DEV_BOSSES.map(([id, n]) => btn('boss', n, 'boss', id)).join('')}</div>
+    <div class="ds2">RAIDS</div><div class="db one">${DEV_RAIDS.map(([id, n]) => btn('raid', n, 'boss', id)).join('')}</div>
     <div class="ds2">BURGLARS <span id="devCnt"></span></div><div class="db">${DEV_FOES.map(([id, n]) => btn('foe', n, '', id)).join('')}${btn('count', 'Amount: x1', '', '')}${btn('kill', '✖ Kill all', 'warn', '')}</div>
     <div class="ds2">ITEMS</div><div class="db">${btn('heal', '🔧 Heal all', 'go')}${btn('stock', '📦 Restock', 'go')}${btn('hurt', '🔥 HP 50%', 'warn', 0.5)}${btn('hurt', '💀 HP 20%', 'warn', 0.2)}</div></div>`;
   document.body.appendChild(p);
