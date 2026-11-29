@@ -1,5 +1,5 @@
 // UI, input, save data, audio and the main loop
-import { Game, peso, pesoN, ITEMS, BUILD_ORDER, SKILLS, META, ROOM_UPGRADE, UNLOCKS, SKILL_UNLOCKS, MAX_LEVEL, MAX_STOCK, MAX_ROOM, ROOM_BASE, ROOM_STEP, RENO_COST, STATUE_RANGE, MAX_PERMIT, PERMIT_FOR_RENO, ITEM_LIMITS, UNLOCK_DAY, BOSS_INFO } from './game.js';
+import { Game, peso, pesoN, ITEMS, BUILD_ORDER, SKILLS, BONUS_CARDS, PESO, UNLOCKS, SKILL_UNLOCKS, MAX_LEVEL, MAX_STOCK, MAX_ROOM, ROOM_BASE, ROOM_STEP, RENO_COST, STATUE_RANGE, MAX_PERMIT, PERMIT_FOR_RENO, ITEM_LIMITS, UNLOCK_DAY, BOSS_INFO } from './game.js';
 import { View } from './view.js';
 import { pxText, setHTML, pxEmoji, pxifyStatic } from './ui/icons.js';
 import { createTarotStage } from './tarot3d.js';
@@ -308,15 +308,15 @@ function saveRun() {
   snap.paidOut = game.paidOut;
   save.run = snap; persist();
 }
-const SAVE_EVENTS = new Set(['place', 'sell', 'upgrade', 'stock', 'service', 'replace', 'unlock', 'renovate', 'permit', 'dayStart', 'newDay', 'restock', 'retry', 'waveClear', 'lost']);
+const SAVE_EVENTS = new Set(['place', 'sell', 'upgrade', 'stock', 'service', 'replace', 'unlock', 'renovate', 'permit', 'dayStart', 'newDay', 'restock', 'retry', 'waveClear', 'lost', 'bonusCards']);
 
 // every run starts in a freshly generated store (or your saved one), shown behind the title plate
 function newStore(fresh = false, sandbox = false) {
   if (fresh) { save.run = null; save.tutDone = false; save.tutStep = 0; persist(); }   // a brand new store plays Sara's tutorial again
-  game = new Game({ meta: save.levels });
+  game = new Game({});
   game.on = onEvent;
   if (sandbox) devSetup(game);
-  else if (save.run) { try { game.restore(save.run); } catch (e) { save.run = null; game = new Game({ meta: save.levels }); game.on = onEvent; } }
+  else if (save.run) { try { game.restore(save.run); } catch (e) { save.run = null; game = new Game({}); game.on = onEvent; } }
   view.setGame(game); view.menu = true; view.tod = 0; view.resetView();
   running = false; selected = null; pickedTower = null; moving = null; drag = null; preview = null; speed = 1; resetMulti();
   $('speed').textContent = '1x'; setPaused(false);
@@ -334,12 +334,10 @@ function startRun() {
   tutStart();
 }
 
-// the paycheck is banked night by night (and on a loss), so closing the game never loses it
-function bankProgress() {
-  if (!game || game.sandbox) return 0;   // sandbox never touches the paycheck bank
-  const pay = Math.max(0, game.paycheck() - game.paidOut);
-  game.paidOut += pay; save.bank += pay; save.best = Math.max(save.best, game.wave); persist();
-  return pay;
+function bankProgress() {   // no paycheck any more: only remembers the best night
+  if (!game || game.sandbox) return 0;
+  save.best = Math.max(save.best, game.wave); persist();
+  return 0;
 }
 
 // ---------- events from the game ----------
@@ -593,7 +591,7 @@ function onEvent(type, d) {
     case 'waveStart': sfx.wave(); banner(d.subs > 1 ? `🌙 Night ${d.n} — wave 1/${d.subs}` : `🌙 Night ${d.n} — burglars!`); break;
     case 'subClear': sfx.win(); banner(`Wave ${d.sub}/${d.subs} cleared — next one in ${d.gap}s`); break;
     case 'subWave': sfx.wave(); banner(d.sub === d.subs ? `🌙 Final wave ${d.sub}/${d.subs}!` : `🌙 Wave ${d.sub}/${d.subs}`); break;
-    case 'perma': if (d.id === 'p_greed') { banner('🤑 GREED +' + peso(d.cash)); sfx.win(); } else if (d.id === 'p_chain') banner('💥 Chain Reaction!'); break;
+    case 'perma': if (d.id === 'p_greed') { banner('🤑 GREED +' + peso(d.cash)); sfx.win(); } else if (d.id === 'p_chain') banner('💥 Chain Reaction!'); else if (d.id === 'p_13th') { banner('🎁 13TH MONTH +' + peso(d.cash)); sfx.win(); } break;
     case 'waveClear': hideBossBanner(); bankProgress(); sfx.win(); banner('Clear! +' + peso(d.bonus)); break;
     case 'freeze': sfx.freeze(); break;
     case 'bounce': sfx.bounce(); break;
@@ -749,7 +747,7 @@ $('tray').innerHTML = `<nav class="bpTabs">
     <button class="bpTab on" id="subSell" style="--tc:#ff9a4a" title="Shelves and turrets"><span>🛒</span><span class="tl">ITEMS</span></button>
     <button class="bpTab" id="subSkill" style="--tc:#8fc2ff" title="Skill items: mop, shaken cola, cigarettes"><span>⚡</span><span class="tl">SKILLS</span></button>
     <button class="bpTab" id="tabReno" style="--tc:#6fe3a8" title="Permit, store size and item limits"><span>📜</span><span class="tl">STATUS</span></button>
-    <button class="bpTab" id="tabShop" style="--tc:#ffd23f" title="Paycheck Shop"><span>💰</span><span class="tl">SHOP</span></button>
+    <button class="bpTab" id="tabShop" style="--tc:#ffd23f" title="Bonus cards"><span>🎴</span><span class="tl">BONUS</span></button>
   </nav>
 <div class="bp" id="bpSheet">
   <div class="bpIn">
@@ -894,7 +892,7 @@ function closeTray() { /* the card stays put: selecting an item leaves it in vie
 function setTab(tab) {
   trayTab = tab; syncTabs();
   $('stocksPane').classList.toggle('off', tab !== 'stocks'); $('renoPane').classList.toggle('off', tab !== 'reno'); $('shopPane').classList.toggle('off', tab !== 'shop');
-  renderReno(); renderShopTab();
+  renderReno(); renderShopTab(true);
 }
 // the STATUS tab: store permit, store size (renovation) and how many of every item you may place
 let statusKey = '';
@@ -1015,7 +1013,7 @@ function refresh() {
   view.setMulti(multiMode ? multi : []);
   renderInfo();
   view.setMulti(multiMode ? multi : []);
-  renderReno(); renderSlots(); renderTabletStatus();
+  renderReno(); renderShopTab(); renderSlots(); renderTabletStatus();
   $('skillSlots').classList.toggle('dayHide', game.phase !== 'wave' && !game.sandbox);   // skill items only work at night
   view.setRange(...rangeFor());
   devSync();
@@ -1430,50 +1428,59 @@ const modal = $('modal'), card = $('card');
 const openModal = html => { card.innerHTML = pxText(html); modal.classList.add('on'); document.body.classList.toggle('lostOpen', !!game && game.phase === 'lost'); placeBuild(); };
 function closeModal() { modal.classList.remove('on'); document.body.classList.remove('lostOpen'); }
 
-function shopHTML() {
-  const row = m => {
-    const l = save.levels[m.id] || 0, maxed = l >= m.max, cost = m.cost(l);
-    const tag = m.item ? (maxed ? 'OWNED' : '💰' + cost) : (maxed ? 'MAX' : '💰' + cost);
-    const lv = m.item ? '' : `<span class="lvl">Lv ${l}/${m.max}</span>`;
-    return `<button class="choice pxb" data-id="${m.id}" ${maxed || cost > save.bank ? 'disabled' : ''}><span class="ic">${m.icon}</span>
-      <span><div class="nm">${m.name} ${lv}</div><div class="ds">${m.item ? ITEMS[m.item].desc : m.desc}</div></span>
-      <span style="margin-left:auto;color:#ffcf4a">${tag}</span></button>`;
+// ---------- BONUS tab: spend store cash on a pile of cards, every card is activated at once ----------
+function bonusHTML() {
+  const row = k => {
+    const B = BONUS_CARDS[k], c = game.canOpenBonus(k);
+    return `<button class="choice pxb" data-id="${k}" ${c.ok ? '' : 'disabled'}><span class="ic">${B.icon}</span>
+      <span><div class="nm">${B.name} <span class="lvl">x${B.n}</span></div><div class="ds">${c.ok || !c.reason ? B.desc : c.reason}</div></span>
+      <span style="margin-left:auto;color:#ffcf4a">₱${B.peso.toLocaleString('en-US')}</span></button>`;
   };
-  const sec = t => `<div class="sub" style="margin-top:14px">${t}</div>`;
-  return `<div class="sub">Banked: 💰 ${save.bank} — permanent upgrades. New machines are unlocked with store profit in the Stocks tab.</div>
-    ${sec('UPGRADES')}${META.map(row).join('')}`;
+  return `<div class="sub">Cash: ${peso(game.cash)}. Open these in the morning, before the store opens. Every card you open is activated right away.</div>
+    <div class="sub" style="margin-top:14px">BONUS CARDS</div>${Object.keys(BONUS_CARDS).map(row).join('')}`;
 }
-// buy one paycheck upgrade; returns true if it went through
-function buyMeta(id) {
-  const m = [...META, ROOM_UPGRADE].find(x => x.id === id), l = save.levels[m.id] || 0, c = m.cost(l);
-  if (l >= m.max || c > save.bank) return false;
-  save.bank -= c; save.levels[m.id] = l + 1; persist(); sfx.place(); shopDirty = true; return true;
-}
-// the PAYCHECK SHOP tab of the build menu
-function renderShopTab() {
-  if (!game || trayTab !== 'shop') return;
-  const pane = $('shopPane'), top = $('shopPane').scrollTop;
-  pane.innerHTML = shopHTML();
+var shopKey = "";
+function renderShopTab(force = false) {
+  if (!game || trayTab !== 'shop') { shopKey = ''; return; }
+  const key = [game.phase, Object.keys(BONUS_CARDS).map(k => game.canOpenBonus(k).ok ? 1 : 0).join(''), Math.floor(game.cash * PESO / 1000)].join('|');
+  if (!force && key === shopKey) return;
+  shopKey = key;
+  const pane = $('shopPane'), top = pane.scrollTop;
+  pane.innerHTML = bonusHTML();
   pane.querySelectorAll('.choice').forEach(b => b.onclick = () => {
-    if (buyMeta(b.dataset.id)) { if (shopDirty) { buildCards(); shopDirty = false; } renderShopTab(); refresh(); }
+    const kind = b.dataset.id, got = game.openBonus(kind);
+    if (!got) { sfx.bad(); return; }
+    sfx.pick(); showBonusReveal(kind, got); buildCards(); refresh(); renderShopTab(true);
   });
   pane.scrollTop = top;
 }
-// the same shop as a full modal, reached from the "till is empty" screen
-function showShop() {
-  openModal(`<h2>Paycheck Shop</h2>${shopHTML()}<div class="row"><button class="pxb gold" id="m-back">◀ Back</button></div>`);
-  card.querySelectorAll('.choice').forEach(b => b.onclick = () => {
-    const top = card.scrollTop;
-    if (buyMeta(b.dataset.id)) { showShop(); card.scrollTop = top; }
-  });
-  $('m-back').onclick = () => {
-    if (game && game.phase === 'lost') { showLost(true); return; }
-    closeModal();
-    if (shopDirty) { buildCards(); refresh(); }
-    shopDirty = false;
+// the cards that were just opened and activated, dealt on the same 3D tarot table as the morning delivery (5 at a time: tap a card to go on)
+function showBonusReveal(kind, cards) {
+  const B = BONUS_CARDS[kind], per = 5, pages = Math.ceil(cards.length / per);
+  let page = 0;
+  const run = () => {
+    tarotTimers.forEach(clearTimeout); tarotTimers = [];
+    const batch = cards.slice(page * per, page * per + per), mine = page;
+    tarot.innerHTML = pxText(`<div class="tt"><div class="th">${B.icon} ${B.name}</div>
+      <div class="ts">${pages > 1 ? `Cards ${page * per + 1}-${page * per + batch.length} of ${cards.length} · ` : ''}All of them are active</div>
+      <div class="t3d" id="t3d"></div></div>`);
+    tarot.classList.add('on');
+    stage3d ||= createTarotStage();
+    let flips = 0, moved = false;
+    const next = () => {   // no tapping needed: once the cards are face up the table moves on by itself
+      if (moved || mine !== page) return; moved = true;
+      if (++page < pages) { stage3d.stop(); setTimeout(run, 60); } else { hideTarot(); refresh(); }
+    };
+    stage3d.show($('t3d'), batch, {
+      onDeal: () => sfx.deal(),
+      onFlip: () => { sfx.flip(); if (++flips >= batch.length) tarotTimers.push(setTimeout(next, 1800)); },
+      onPick: () => sfx.pick(),
+      onDone: next,   // a tap still works as a skip
+    });
+    tarotTimers.push(setTimeout(next, 9000));   // safety: never get stuck if a flip event doesn't come
   };
+  run();
 }
-let shopDirty = false;
 
 // ---------- the morning delivery: tarot cards (3D tilt, flip to reveal, pick one) ----------
 const tarotCss = document.createElement('style');
@@ -1496,8 +1503,8 @@ function showRestock() {
   if (!game || game.phase !== 'restock') return;
   tarotTimers.forEach(clearTimeout); tarotTimers = [];
   const perma = game.choices[0] && game.choices[0].perma;
-  tarot.innerHTML = pxText(`<div class="tt"><div class="th">${perma ? '✨ PERMANENT CARD' : '📦 Morning delivery'} — day ${game.wave + 1}</div>
-    <div class="ts">${perma ? 'Boss defeated! This card lasts for the whole run (not kept in other saves). Pick one' : 'You survived night ' + game.wave + '. Pick a card'} · Till ${game.lives}/${game.maxLives}</div>
+  tarot.innerHTML = pxText(`<div class="tt"><div class="th">${perma ? '💰 KINSENAS BONUS SWELDO' : '📦 Morning delivery'} — day ${game.wave + 1}</div>
+    <div class="ts">${perma ? 'Boss defeated! Your Kinsenas bonus lasts for the whole run (not kept in other saves). Pick one' : 'You survived night ' + game.wave + '. Pick a card'} · Till ${game.lives}/${game.maxLives}</div>
     <div class="t3d" id="t3d"></div><button class="tbtn" id="t-reroll" ${game.rerolls ? '' : 'disabled'}>🔄 Reroll (${game.rerolls})</button></div>`);
   tarot.classList.add('on');
   stage3d ||= createTarotStage();
@@ -1511,14 +1518,12 @@ function showRestock() {
 }
 
 // losing never wipes anything: the same day just starts again with the same store, cash and upgrades
-let lastPay = 0;
 function showLost(again = false) {
   if (!game || game.phase !== 'lost') return;
-  if (!again) lastPay = bankProgress();
+  if (!again) bankProgress();
   openModal(`<h1>YOU HAVE BEEN ROBBED!</h1>
     <div class="sub">They cleaned you out on night ${game.wave + 1}. The cops showed up, the store is yours again. Nothing is lost.</div>
     <p>Nights survived: <b>${game.wave}</b><br>Customers served: <b>${game.served}</b> (${peso(game.sales)})<br>Burglars busted: <b>${game.kills}</b></p>
-    <p style="font-size:18px;color:#ffcf4a">Paycheck: 💰 ${lastPay} <span class="lvl">(banked: ${save.bank})</span></p>
     <div class="row"><button class="pxb gold" id="m-retry">▶ Retry day ${game.wave + 1}</button></div>
     <div class="row" style="margin-top:8px"><button class="pxb" id="m-new">↻ Brand new store</button></div>`);
   $('m-retry').onclick = () => { game.retryDay(); view.setGame(game); resetMulti(); pickedTower = null; moving = null; preview = null; selected = null; view.setCursor(null); closeModal(); refresh(); };
@@ -2011,7 +2016,7 @@ function showSlots() {
   pane.querySelectorAll('[data-slot]').forEach(b => b.onclick = () => playSlot(+b.dataset.slot));
   pane.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
     const i = +b.dataset.del;
-    openModal(`<h2>Delete slot ${i + 1}?</h2><p>${slotInfo(save.slots[i])}<br>This store can't be brought back. Your paycheck bank stays.</p>
+    openModal(`<h2>Delete slot ${i + 1}?</h2><p>${slotInfo(save.slots[i])}<br>This store can't be brought back.</p>
       <div class="row"><button class="pxb red" id="m-yes">Delete</button><button class="pxb gold" id="m-no">Cancel</button></div>`);
     $('m-no').onclick = closeModal;
     $('m-yes').onclick = () => {
@@ -2036,7 +2041,7 @@ $('t-start').onclick = showSlots;
 const tRestart = document.createElement('button'); tRestart.id = 't-restart'; tRestart.className = 'pxb red off'; tRestart.textContent = '↻ RESTART RUN';
 $('t-start').after(tRestart);
 tRestart.onclick = () => {
-  openModal(`<h2>Restart run?</h2><p>Your current store (shelves, machines, cash and upgrades) will be deleted and you start a brand new store. Your paycheck bank stays.</p>
+  openModal(`<h2>Restart run?</h2><p>Your current store (shelves, machines, cash and upgrades) will be deleted and you start a brand new store.</p>
     <div class="row"><button class="pxb red" id="m-yes">Yes, restart</button><button class="pxb gold" id="m-no">Cancel</button></div>`);
   $('m-no').onclick = closeModal;
   $('m-yes').onclick = () => { closeModal(); newStore(true); };
