@@ -539,8 +539,8 @@ function onEvent(type, d) {
     case 'shoot': sfx.shoot(d.tower.type); break;
     case 'kill': sfx.kill(); floatText(d.enemy.x, d.enemy.y, '+' + peso(d.cash)); if (d.enemy === bb.ref) { floatText(d.enemy.x, d.enemy.y, 'BOSS DOWN!', 'good', 2.4); sfx.win(); hideBossBanner(); } break;
     case 'bossSpawn': sfx.bossHorn(); showBossBanner(d.enemy, d.info); break;
-    case 'raidStart': sfx.bossHorn(); banner(`${d.info.icon} RAID — ${d.info.title}!`); break;
-    case 'raidEnd': sfx.win(); banner('✅ Raid over — now the rest of the night!'); break;
+    case 'raidStart': sfx.bossHorn(); break;   // no raid banners
+    case 'raidEnd': break;
     case 'robTornadoHit': sfx.crash(); floatText(d.x, d.y, '💥 CRASH!', 'bad', 1.8); break;
     case 'robTornadoBurst': sfx.slam(); floatText(d.x, d.y, 'ROBBERS EVERYWHERE!', 'bad', 2.6); break;
     case 'aim': sfx.tick(); floatText(d.x, d.y, '🎯', 'bad', 1.3); break;
@@ -1879,7 +1879,7 @@ function frame(now) {
 }
 // ---------- DEV SANDBOX: press M on the title screen. Unlimited money, everything unlocked, summon bosses, open the store ----------
 var devPanel = null, devN = 1;
-const DEV_BOSSES = [['bombexpert', '💣 Bomb Expert'], ['gunslinger', '🔫 Gunslinger'], ['motoduo', '🏍️ Riding in Tandem'], ['doorrobber', '🚪 Door Robber']];
+const DEV_BOSSES = [['bombexpert', '💣 Bombaman'], ['gunslinger', '🔫 Holdaper'], ['motoduo', '🏍️ Riding in Tandem'], ['doorrobber', '🚪 Door Robber']];
 const DEV_RAIDS = [['moto', '🏍️ Moto Raid'], ['fire', '🔥 Fire Incident'], ['tornado', '🌪️ Robber Tornado'], ['incident', '⚾ Robber Incident']];
 const DEV_FOES = [['sneak', 'Sneak'], ['runner', 'Runner'], ['vest', 'Vest'], ['bruiser', 'Bruiser'], ['jacket', 'Jacket'], ['molotov', 'Molotov'], ['moto', 'Motor Bandit'], ['bat', 'Bat']];
 function devSetup(g) {

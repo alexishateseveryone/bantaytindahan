@@ -2193,6 +2193,21 @@ export class View {
         if (e.bk === 'motoduo') { const bx = e.x - Math.sin(e.angle) * 0.55, by = e.y - Math.cos(e.angle) * 0.55; this.puff(bx, by, 0.32, Math.random() < 0.5 ? 0x5a5a62 : 0x8a8a92, 0.7, 0.75, 0.8); }   // exhaust smoke trailing behind the tandem
       } else if (crash) this.puff(e.x, e.y, 0.5, 0x55556a, 0.8, 1.0, 0.8); }
     }
+    if (e.bk === 'motoduo' && e.ms === 'enter') {                            // the crash-in leaves two black tyre marks on the ground
+      const lx = m.skX, ly = m.skY; m.skX = e.x; m.skY = e.y;
+      if (lx !== undefined) {
+        const dx = e.x - lx, dy = e.y - ly, L = Math.hypot(dx, dy);
+        if (L > 0.02 && L < 3) {
+          const fx = dx / L, fy = dy / L;
+          for (const side of [-1, 1]) {
+            const mk = new THREE.Mesh(this.box, this.basic(0x15151b)); mk.castShadow = false;
+            mk.scale.set(0.11, 0.01, L * 1.08); mk.rotation.y = Math.atan2(dx, dy);
+            mk.position.set(wx((e.x + lx) / 2 - fy * 0.2 * side), 0.058, wz((e.y + ly) / 2 + fx * 0.2 * side)); this.scene.add(mk);
+            this.fx.push({ decal: true, m: mk, sx: 0.11, sz: L * 1.08, life: 9, t: 0 });
+          }
+        }
+      }
+    }
     if (u.door) {                                                            // Door Robber: shield door up front; raised overhead for the slam, gone once it breaks
       u.door.visible = e.shield > 0 && !e.doorOut;   // the door is in the air
       const slamming = e.wind > 0 && e.pending && (e.pending.kind === 'slam' || e.pending.kind === 'doorThrow'), want = slamming ? 1 : 0;

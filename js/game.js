@@ -59,8 +59,8 @@ export const STATUE_UNIT_HP = 150;
 export const RAGE_HP = 0.5, RAGE_SPEED = 1.3, RAGE_RATE = 1.6;
 export const BOSS_ORDER = ['bombexpert', 'gunslinger', 'motoduo', 'doorrobber'];
 export const BOSS_INFO = {
-  bombexpert: { title: 'BOMB EXPERT', sub: 'Lobs bombs, and sometimes rains 3 at once', icon: '💣' },
-  gunslinger: { title: 'GUNSLINGER', sub: 'Shotguns whatever blocks him. Calls 3 fast gunners', icon: '🔫' },
+  bombexpert: { title: 'BOMBAMAN', sub: 'Lobs bombs, and sometimes rains 3 at once', icon: '💣' },
+  gunslinger: { title: 'HOLDAPER', sub: 'Shotguns whatever blocks him. Calls 3 fast gunners', icon: '🔫' },
   motoduo:    { title: 'RIDING IN TANDEM', sub: 'Drives through the door and wrecks everything', icon: '🏍️' },
   doorrobber: { title: 'DOOR ROBBER', sub: 'His door tanks shots, slams the floor and flies like a boomerang', icon: '🚪' },
 };
@@ -96,6 +96,7 @@ export const TORNADO_CHANCE = 0.22;   // tornado attack is rare: only this share
 export const MOTODUO_GRID_TIME = 3;    // seconds of calm 'normal' driving between skills (was 7)
 export const TORNADO_TIME = 7, TORNADO_R = 1.25, TORNADO_ITEM_DPS = 20, TORNADO_MAX = 3;
 export const MOTODUO_MAX_SMASH = 3;  // the tandem wrecks at most 3 items when it crashes in, and at most 3 per roam drive
+export const MOTODUO_ENTER_MUL = 3.6;   // the crash-in through the door is this many times the bike's normal speed (it wrecks everything it touches, no slow-down)
 export const MOTODUO_RUSH = 42;       // seconds after it parks: the tandem stops playing around and races for the register  // one unit of statue stock repairs this much HP in total
 
 // ---------- Build cards ----------
@@ -214,8 +215,8 @@ export const ENEMIES = {
   moto:   { name: 'Motor Bandit', hp: 50, push: 0, speed: 4, steal: 0, bounty: 10, armor: 1, cost: 3, abil: {}, cd: 99 },
   bat:    { name: 'Bat',     hp: 110, push: 24, speed: 1.1,  steal: 2, bounty: 14, armor: 1, cost: 3, abil: { smash: 1 }, cd: 3.2 },
   // ----- BOSSES (boss: true). bk = a custom behaviour handled in bossAct() -----
-  bombexpert: { name: 'Bomb Expert', hp: 320, push: 70, speed: 0.95, steal: 5, bounty: 80, armor: 2, cost: 0, abil: { bomb: 3, dash: 2 }, cd: 3.5, dashMul: 1.6, boss: true },
-  gunslinger: { name: 'Gunslinger', hp: 520, push: 50, speed: 1.0, steal: 5, bounty: 90, armor: 2, cost: 0, abil: {}, cd: 99, boss: true, bk: 'gunslinger' },
+  bombexpert: { name: 'Bombaman', hp: 320, push: 70, speed: 0.95, steal: 5, bounty: 80, armor: 2, cost: 0, abil: { bomb: 3, dash: 2 }, cd: 3.5, dashMul: 1.6, boss: true },
+  gunslinger: { name: 'Holdaper', hp: 520, push: 50, speed: 1.0, steal: 5, bounty: 90, armor: 2, cost: 0, abil: {}, cd: 99, boss: true, bk: 'gunslinger' },
   gunner:     { name: 'Gunner', hp: 30, push: 6, speed: 3.6, steal: 1, bounty: 5, armor: 0, cost: 0, abil: {}, cd: 99, bk: 'gunner' },
   motoduo:    { name: 'Riding in Tandem', hp: 600, push: 0, speed: 3.2, steal: 5, bounty: 100, armor: 2, cost: 0, abil: {}, cd: 99, boss: true, bk: 'motoduo', noSlow: true },
   doorrobber: { name: 'Door Robber', hp: 560, push: 60, speed: 0.8, steal: 6, bounty: 100, armor: 3, cost: 0, abil: {}, cd: 5, boss: true, bk: 'doorrobber', shield: 0.7 },
@@ -2258,8 +2259,8 @@ export class Game {
     const bombMul = n < 4 ? 0 : Math.min(2.2, 0.2 + (n - 4) * 0.22);
     const wb = (def.abil.bomb || 0) * bombMul, wd = def.abil.dash || 0, wm = def.abil.molo || 0, ws = def.abil.smash || 0, tot = wb + wd + wm + ws;
     e.abCd = def.cd * Math.max(0.5, 1.15 - 0.015 * n) * (1 + Math.max(0, 5 - n) * 0.2) * (0.7 + this.rng() * 0.7) * Math.pow(0.92, this.tierOf(n));   // tricks come 8% sooner per tier
-    if (e.type === 'bombexpert' && this.rng() < 0.2) {   // the big move: 3 bombs at random items (rarer, longer recovery, longer windup)
-      e.abCd *= 2.2; e.pending = { kind: 'barrage', n: 3 }; e.wind = 1.2;
+    if (e.type === 'bombexpert' && this.rng() < 0.5) {   // the big move: 3 bombs at random items (common now, but still only 3 bombs)
+      e.abCd *= 1.6; e.pending = { kind: 'barrage', n: 3 }; e.wind = 1.2;
       this.emit('windup', { enemy: e, kind: 'barrage' }); return true;
     }
     if (tot <= 0 || this.rng() > 0.75) return false;
@@ -2583,7 +2584,7 @@ export class Game {
       e.smashMem[key] = e.life;
             if (b === 2) { const t = this.towerAt(cx, cy); if (t) { t.hp = 0; t.broken = null; this.breakTower(t, 'destroyed'); } }
       else { const sh = this.shelfAt(cx, cy); if (sh) this.breakShelf(sh); }
-      e.smashCnt = (e.smashCnt || 0) + 1; this.emit('bossSmash', { enemy: e, x: cx, y: cy }); e.hitSlow = 0.3;
+      e.smashCnt = (e.smashCnt || 0) + 1; this.emit('bossSmash', { enemy: e, x: cx, y: cy }); if (!enter) e.hitSlow = 0.3;
     }
     for (const tr of [...this.traps]) if (Math.hypot(tr.x - e.x, tr.y - e.y) < 0.6) { this.traps = this.traps.filter(x => x !== tr); this.emit('trapGone', { trap: tr }); }
   }
@@ -2648,8 +2649,9 @@ export class Game {
     if (e.ms !== 'enter' && e.ms !== 'rush') { e.x = Math.max(B.x0, Math.min(B.x1, e.x)); e.y = Math.max(B.y0, Math.min(B.y1, e.y)); }
     if (e.ms === 'enter') {   // straight through the door
       if (!e.crossed && (e.x - e.door.x) * -e.door.ox + (e.y - e.door.y) * -e.door.oy >= 0) { e.crossed = true; this.emit('doorCrash', { x: e.door.x, y: e.door.y, side: e.door.side }); }
-      e.x += Math.sin(e.mh) * sp * 1.7 * dt; e.y += Math.cos(e.mh) * sp * 1.7 * dt;
-      if (inside) { e.enterD = (e.enterD || 0) + sp * 1.7 * dt; e.wasIn = true; }   // distance driven INSIDE the store
+      const es = e.speed * MOTODUO_ENTER_MUL, steps = Math.max(1, Math.ceil(es * dt / 0.25));   // fast, in small steps so it can't skip over an item
+      for (let i = 0; i < steps; i++) { e.x += Math.sin(e.mh) * es * dt / steps; e.y += Math.cos(e.mh) * es * dt / steps; this.motoSmash(e); }
+      if (inside) { e.enterD = (e.enterD || 0) + es * dt; e.wasIn = true; }   // distance driven INSIDE the store
       if ((inside && e.enterD >= Math.max(3, (B.x1 - B.x0) * 0.7)) || (e.wasIn && !inside)) { e.ms = 'goPark'; const c = this.freeCellsAround(Math.round(B.x0 + this.rng() * (B.x1 - B.x0)), Math.round(B.y0 + this.rng() * (B.y1 - B.y0)))[0]; e.pk = c ? { x: c[0], y: c[1] } : { x: e.x, y: e.y }; }
     } else if (e.ms === 'goPark') {
       this.motoSteer(e, e.pk.x, e.pk.y, dt, 4, sp);
