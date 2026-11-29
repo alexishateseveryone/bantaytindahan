@@ -40,15 +40,15 @@ window.addEventListener('appinstalled', () => { installed = true; deferred = nul
 // ---------- styles ----------
 const css = document.createElement('style');
 css.textContent = `
-#ls{position:fixed;inset:0;z-index:200;background:#000;overflow:hidden;font-family:var(--cf,system-ui,sans-serif);color:#fff7e0;-webkit-user-select:none;user-select:none;touch-action:manipulation;transition:opacity .5s ease}
+#ls{position:fixed;inset:0;width:var(--app-w,auto);height:var(--app-h,auto);z-index:200;background:#000;overflow:hidden;font-family:var(--cf,system-ui,sans-serif);color:#fff7e0;-webkit-user-select:none;user-select:none;touch-action:manipulation;transition:opacity .5s ease}
 #ls.gone{opacity:0;pointer-events:none}
 #ls.fast{transition:opacity .22s ease}
 #ls.clear{background:transparent}
 #ls .ls-3d{position:absolute;inset:0;transition:opacity .4s ease}
 #ls .ls-3d canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges;image-rendering:pixelated}
 #ls.install .ls-3d{opacity:.32}
-#ls .ls-c{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:12px;padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));text-align:center;overflow:auto;transition:transform .4s cubic-bezier(.45,0,.2,1),opacity .35s ease}
-#ls.install .ls-c{justify-content:center;gap:clamp(10px,3vh,22px)}
+#ls .ls-c{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:12px;padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));text-align:center;overflow:hidden;transition:transform .4s cubic-bezier(.45,0,.2,1),opacity .35s ease}
+#ls.install .ls-c{overflow:auto;justify-content:center;gap:clamp(10px,3vh,22px)}
 #ls.out .ls-c{transform:scale(.9);opacity:0}
 #ls .ls-logo{font:700 clamp(26px,7vh,56px)/1 var(--cf,system-ui,sans-serif);letter-spacing:2px;color:#ffd23f;text-shadow:0 4px 0 rgba(0,0,0,.8),0 0 22px rgba(0,0,0,.95);animation:lsLogo .7s cubic-bezier(.34,1.56,.64,1) .1s both}
 #ls .ls-logo br{display:none}
@@ -310,7 +310,7 @@ function frame3d(now, dt) {
 const SHARE = '<svg viewBox="0 0 24 24"><path d="M12 15V3M8 7l4-4 4 4M5 11v9h14v-9"/></svg>';
 let bar = null, msg = null;
 function renderBody() {
-  bar = msg = null; root.classList.toggle('install', mode === 'install');
+  bar = msg = null; root.classList.toggle('install', mode === 'install'); root.querySelector('.ls-c').classList.toggle('scroll', mode === 'install');
   if (mode === 'loading') { body.innerHTML = ''; return; }   // loading: nothing but the floor and the items
   let h = '';
   if (installed) {
