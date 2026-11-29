@@ -22,6 +22,9 @@ const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' 
 const isAndroid = /Android/i.test(ua);
 const standalone = (window.matchMedia && (matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches)) || navigator.standalone === true;
 const isPhone = isIOS || isAndroid || (window.matchMedia && matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 820);
+// the loading screen waits for the player's tap on the splash screen (index.html): nothing animates and the clock does not run until then
+let started = !!window.__splashTapped || !document.getElementById('splash'), halfFired = false;
+window.addEventListener('splashtap', () => { started = true; });
 let skipInstall = false; try { skipInstall = sessionStorage.getItem('ls-skip-install') === '1'; } catch (e) { /* storage blocked */ }
 let mode = isPhone && !standalone && !skipInstall ? 'install' : 'loading';
 let deferred = window.__bip || null;   // Android "beforeinstallprompt" (captured early by index.html)
@@ -351,11 +354,13 @@ setTimeout(() => { st.fonts = st.assets = st.game = true; }, 25000);   // failsa
 function tick(now) {
   raf = requestAnimationFrame(tick);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (!started) { T0 = t0 = now; }   // waiting for the tap: the floor stays empty and the clock stands still
   frame3d(now, dt);
   if (exiting) return;
   const real = (st.fonts ? 0.25 : 0) + (st.assets ? 0.3 : 0) + (st.game ? 0.45 : 0);
   const target = Math.min(real, 0.15 + (now - t0) / MIN_SHOW * 0.85);   // the bar also follows the animation so it never jumps ahead of it
   shown += (target - shown) * 0.1; if (Math.abs(target - shown) < 0.002) shown = target;
+  if (started && !halfFired && shown >= 0.5) { halfFired = true; window.dispatchEvent(new Event('loadinghalf')); }   // the splash text fades out here
   if (bar) { bar.style.width = (shown * 100).toFixed(1) + '%'; msg.textContent = HINTS[Math.min(HINTS.length - 1, Math.floor(shown * HINTS.length))]; }
   if (mode === 'loading' && real >= 0.999 && now - t0 >= MIN_SHOW) exit();
 }
@@ -365,6 +370,7 @@ function tick(now) {
 function exit() {
   if (exiting) return;
   exiting = true; exitAt = performance.now();
+  if (!halfFired) { halfFired = true; window.dispatchEvent(new Event('loadinghalf')); }
   const len = content ? planExit() : 0;
   if (!content || !content.moto) reveal();
   setTimeout(finish, (len + 0.2) * 1000);
