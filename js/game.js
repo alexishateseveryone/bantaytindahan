@@ -487,19 +487,59 @@ export class Game {
       Object.assign(o, this.cellOn(o.side, Math.max(1, Math.min(dl - 2, p))));
     });
   }
-  // adds 2 columns on the right and 2 rows at the bottom; everything already built stays where it is
+  // a renovation adds space ONLY on the two flanks (left / right of the counter-to-door line) and on the counter side. The door wall never moves,
+  // so everything already built keeps its exact place relative to the doors; the counter simply moves out to the new wall.
+  renoGrow() {
+    const h = ROOM_STEP / 2, cs = this.counterSide;
+    if (cs === 'top' || cs === 'bottom') return { l: h, r: h, t: cs === 'top' ? ROOM_STEP : 0, b: cs === 'bottom' ? ROOM_STEP : 0 };
+    return { t: h, b: h, l: cs === 'left' ? ROOM_STEP : 0, r: cs === 'right' ? ROOM_STEP : 0 };
+  }
   renovate() {
     if (!this.canRenovate().ok) return false;
     this.cash -= this.renovateCost(); this.room++;
-    const oc = COLS, orw = ROWS;
+    const oc = COLS, orw = ROWS, gr = this.renoGrow();
     setRoom(this.room);
     const nb = new Uint8Array(COLS * ROWS);
-    for (let y = 0; y < orw; y++) for (let x = 0; x < oc; x++) nb[y * COLS + x] = this.blocked[y * oc + x];
+    for (let y = 0; y < orw; y++) for (let x = 0; x < oc; x++) nb[(y + gr.t) * COLS + (x + gr.l)] = this.blocked[y * oc + x];
     this.blocked = nb;
-    this.recenter();
+    // the new floor has its origin moved (new columns on the left / new rows on top): shift every placed thing by the same amount so nothing changes place
+    const mv = o => { if (typeof o.x === 'number') o.x += gr.l; if (typeof o.y === 'number') o.y += gr.t; if (o.cells) o.cells = o.cells.map(([cx, cy]) => [cx + gr.l, cy + gr.t]); };
+    for (const list of [this.towers, this.traps, this.shelves, this.obstacles, this.skills]) for (const o of list) mv(o);
+    const horiz = side => side === 'top' || side === 'bottom';
+    this.counterPos += horiz(this.counterSide) ? gr.l : gr.t;   // same spot along its wall; the wall itself is now the new outer row
+    this.tills = [-1, 0, 1].map(k => this.cellOn(this.counterSide, this.counterPos + k));
+    for (const o of this.spawns) Object.assign(o, this.cellOn(o.side, (horiz(o.side) ? o.x + gr.l : o.y + gr.t)));   // doors keep their place on the (unmoved) door wall
+    this.lastReno = gr;   // the view reads this once to animate the new walls / floor
     this.refreshPaths();
-    this.emit('renovate', { level: this.room });
+    this.emit('renovate', { level: this.room, grow: gr });
     return true;
+  }
+
+  // ---------- sandbox helpers ----------
+  // copy the layout of a saved store (room size, counter, doors, shelves, machines, mops) into this store; cash, unlocks and sandbox flags stay
+  importLayout(s) {
+    if (!s || s.v !== 3) return false;
+    const c = x => JSON.parse(JSON.stringify(x));
+    this.room = s.room; setRoom(s.room);
+    this.counterSide = s.counterSide; this.doorSide = s.doorSide; this.counterPos = s.counterPos; this.tills = c(s.tills); this.spawns = c(s.spawns);
+    this.shelves = c(s.shelves); this.towers = c(s.towers); this.traps = c(s.traps); this.obstacles = [];
+    this.blocked = new Uint8Array(COLS * ROWS);
+    for (const sh of this.shelves) for (const [cx, cy] of this.cellsOf(sh)) this.blocked[idx(cx, cy)] = 3;
+    for (const t of this.towers) this.blocked[idx(t.x, t.y)] = 2;
+    this.enemies = []; this.projectiles = []; this.fires = []; this.bombs = []; this.smokes = []; this.ice = []; this.zones = []; this.swirls = []; this.skills = []; this.fruits = []; this.donuts = []; this.flyDoors = []; this.rolls = []; this.eggs = []; this.noodleCups = []; this.tornados = []; this.customers = []; this.walkers = [];
+    this.spawnQueue = []; this.gapT = 0; this.subWave = 1; this.subWaves = 1; this.dayQueue = []; this.waveTime = 0; this.dayTime = 0; this.waveTotal = 0; this.nightIn = 0; this.raid = null; this.robTornados = [];
+    this.nextId = Math.max(this.nextId, s.nextId || 0);
+    this.phase = 'prep'; this.daySnap = null;
+    for (const t of this.towers) { t.broken = null; t.fuse = null; t.wear = 0; t.hp = t.maxhp; t.warned = false; }
+    for (const sh of this.shelves) { sh.hp = sh.maxhp; sh.units = this.capOf(sh); }
+    this.refreshPaths();
+    return true;
+  }
+  // sandbox: every machine to the top level
+  maxUpgrades() {
+    let n = 0;
+    for (const t of this.towers) if (t.kind === 'tower' && t.level < MAX_LEVEL) { t.invested += this.upgradeCost(t) + (t.level === 1 ? this.upgradeCost({ ...t, level: 2 }) : 0); t.level = MAX_LEVEL; n++; this.emit('upgrade', { tower: t }); }
+    return n;
   }
 
   // ---------- unlocks ----------

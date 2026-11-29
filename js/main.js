@@ -225,14 +225,14 @@ document.addEventListener('pointerdown', e => {
 }, true);
 window.addEventListener('keydown', () => { musicOn = true; audio(); }, true);
 
-// background music: assets/sfx/newday.mp3 by day, assets/sfx/robbery.mp3 while burglars are in the store. Cross-fades.
+// background music: assets/sfx/start.mp3 on the title screen, assets/sfx/newday.mp3 by day, assets/sfx/robbery.mp3 while burglars are in the store. Cross-fades.
 const MUSIC_VOL = 0.4;
-const music = { day: new Audio('assets/sfx/newday.mp3'), night: new Audio('assets/sfx/robbery.mp3') };
+const music = { title: new Audio('assets/sfx/start.mp3'), day: new Audio('assets/sfx/newday.mp3'), night: new Audio('assets/sfx/robbery.mp3') };
 let musicWant = null;
 for (const k in music) { music[k].loop = true; music[k].preload = 'auto'; music[k].volume = 0; }
 function musicTick(dt) {
   for (const k in music) {
-    const m = music[k], want = musicOn && !muted && musicWant === k ? settings.music * 0.8 : 0, diff = want - m.volume;
+    const m = music[k], want = musicOn && !muted && (running ? musicWant : 'title') === k ? settings.music * 0.8 : 0, diff = want - m.volume;   // title screen / menus: start.mp3
     m.volume = Math.max(0, Math.min(1, m.volume + Math.sign(diff) * Math.min(Math.abs(diff), dt * 0.7)));
     if (want > 0 && m.paused && !m._busy && performance.now() > (m._retry || 0)) {
       m._busy = true;
@@ -1891,12 +1891,28 @@ function devAct(a, arg) {
   else if (a === 'prep') { g.enemies = []; g.customers = []; g.dayQueue = []; g.spawnQueue = []; g.projectiles = []; g.fires = []; g.bombs = []; g.skills = []; g.zones = []; g.fruits = []; g.donuts = []; g.rolls = []; g.eggs = []; g.tornados = []; g.robTornados = []; g.raid = null; g.swirls = []; g.gapT = 0; if (g.phase !== 'restock') g.phase = 'prep'; hideBossBanner(true); }
   else if (a === 'kill') { for (const e of g.enemies) e.dead = true; g.robTornados = []; g.raid = null; g.fires = g.fires.filter(f => !f.foe); hideBossBanner(true); }
   else if (a === 'cards') { if (g.phase !== 'prep') { banner('Go back to prep to test cards'); return; } g.testChoices(arg); showRestock(); }
+  else if (a === 'import') { devImportMenu(); return; }
+  else if (a === 'maxup') { const n = g.maxUpgrades(); banner(n ? `⬆ ${n} machine${n > 1 ? 's' : ''} maxed` : 'All machines are already max level'); }
   else if (a === 'day') { g.wave = Math.max(0, g.wave + arg); }
   else if (a === 'heal') { for (const t of g.towers) if (t.kind === 'tower') { t.broken = null; t.fuse = null; t.wear = 0; t.hp = t.maxhp; t.warned = false; } for (const s of g.shelves) { s.hp = s.maxhp; s.units = g.capOf(s); } }
   else if (a === 'hurt') { for (const t of g.towers) if (t.kind === 'tower') { t.broken = null; t.fuse = null; t.hp = t.maxhp * arg; } for (const s of g.shelves) s.hp = s.maxhp * arg; }
   else if (a === 'stock') { for (const s of g.shelves) s.units = g.capOf(s); }
   else if (a === 'reno') { if (g.phase === 'prep' && g.room < MAX_ROOM) { if (g.renovate()) { view.setGame(g); pickedTower = null; preview = null; banner('🏠 Renovated'); } } else banner(g.room >= MAX_ROOM ? 'Fully renovated' : 'Renovate in prep only'); }
   refresh();
+}
+// sandbox: pick one of your saved stores and copy its layout (size, counter, doors, shelves, machines) into the sandbox
+function devImportMenu() {
+  if (!game || !game.sandbox) return;
+  if (game.phase !== 'prep') { banner('Go back to prep to import a layout'); return; }
+  const sz = n => ROOM_BASE + ROOM_STEP * (n || 0);
+  const rows = save.slots.map((s, i) => s && s.run && s.run.v === 3 ? `<button class="choice pxb" data-imp="${i}"><span class="ic">💾</span><span><div class="nm">SLOT ${i + 1}</div><div class="ds">${sz(s.run.room)}x${sz(s.run.room)} store · ${s.run.shelves.length} shelves · ${s.run.towers.filter(t => t.kind === 'tower').length} machines</div></span></button>` : '').join('');
+  openModal(`<h2>📥 Import layout</h2><div class="sub">Copies the store size, counter, doors, shelves and machines of a saved store into the sandbox.</div>${rows || '<p>No saved store yet. Play a store first.</p>'}<div class="row"><button class="pxb" id="m-imp-x">Cancel</button></div>`);
+  $('m-imp-x').onclick = closeModal;
+  document.querySelectorAll('[data-imp]').forEach(b => b.onclick = () => {
+    const s = save.slots[+b.dataset.imp];
+    if (s && s.run && game.importLayout(s.run)) { view.setGame(game); resetMulti(); pickedTower = null; moving = null; preview = null; selected = null; view.setCursor(null); closeModal(); banner('📥 Layout imported'); refresh(); }
+    else { sfx.bad(); banner('Could not import that store'); }
+  });
 }
 function devBuildPanel() {
   const css = document.createElement('style');
@@ -1920,13 +1936,13 @@ function devBuildPanel() {
   const p = document.createElement('div'); p.id = 'devPanel'; p.className = 'off';
   const btn = (a, label, cls = '', arg = '') => `<button class="${cls}" data-a="${a}" data-arg="${arg}">${label}</button>`;
   p.innerHTML = `<div class="dh" id="devHd"><span>🛠 SANDBOX</span><span id="devFold">▾</span></div><div class="dbody">
-    <div class="ds2">STORE</div><div class="db">${btn('open', '☀ Open store', 'go')}${btn('night', '🌙 Start night', 'go')}${btn('prep', '↺ Back to prep', 'warn')}${btn('reno', '🏠 Renovate', '')}</div>
+    <div class="ds2">STORE</div><div class="db">${btn('open', '☀ Open store', 'go')}${btn('night', '🌙 Start night', 'go')}${btn('prep', '↺ Back to prep', 'warn')}${btn('reno', '🏠 Renovate', '')}${btn('import', '📥 Import layout', 'go', '')}</div>
     <div class="ds2">DAY</div><div class="dd">${btn('day', '◀', '', -1)}<b id="devDay">DAY 1</b>${btn('day', '▶', '', 1)}</div>
     <div class="ds2">CARDS (test draw)</div><div class="db">${btn('cards', '🎴 Random', 'go', 'random')}${btn('cards', '🌈 One of each', 'go', 'all')}${btn('cards', '🔵 Rare', '', 'rare')}${btn('cards', '🟣 Epic', '', 'epic')}${btn('cards', '🔥 Legendary', 'boss', 'legendary')}${btn('cards', '✨ Permanent', 'warn', 'perma')}</div>
     <div class="ds2">BOSSES</div><div class="db one">${DEV_BOSSES.map(([id, n]) => btn('boss', n, 'boss', id)).join('')}</div>
     <div class="ds2">RAIDS</div><div class="db one">${DEV_RAIDS.map(([id, n]) => btn('raid', n, 'boss', id)).join('')}</div>
     <div class="ds2">BURGLARS <span id="devCnt"></span></div><div class="db">${DEV_FOES.map(([id, n]) => btn('foe', n, '', id)).join('')}${btn('count', 'Amount: x1', '', '')}${btn('kill', '✖ Kill all', 'warn', '')}</div>
-    <div class="ds2">ITEMS</div><div class="db">${btn('heal', '🔧 Heal all', 'go')}${btn('stock', '📦 Restock', 'go')}${btn('hurt', '🔥 HP 50%', 'warn', 0.5)}${btn('hurt', '💀 HP 20%', 'warn', 0.2)}</div></div>`;
+    <div class="ds2">ITEMS</div><div class="db">${btn('heal', '🔧 Heal all', 'go')}${btn('stock', '📦 Restock', 'go')}${btn('hurt', '🔥 HP 50%', 'warn', 0.5)}${btn('hurt', '💀 HP 20%', 'warn', 0.2)}${btn('maxup', '⬆ Max upgrades', 'boss', '')}</div></div>`;
   document.body.appendChild(p);
   p.addEventListener('click', e => {
     const b = e.target.closest('button[data-a]'); if (b) { const a = b.dataset.a, v = b.dataset.arg; devAct(a, a === 'day' || a === 'hurt' ? Number(v) : v); sfx.click(); return; }

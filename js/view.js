@@ -171,7 +171,7 @@ export class View {
     this.base = { cx: cx + shift, cy, halfW, halfH };   // the auto-fitted frame; the player's zoom / pan is layered on top of it
     // bview = the frame actually drawn. A receipt show / hide (setReserve) lets it glide to the new frame; any other resize snaps it
     // snap only when the screen size or the room itself changed; any other re-fit (a receipt show / hide, even if resize() fires several times) glides
-    const fk = w + 'x' + h + ':' + COLS + 'x' + ROWS + ':' + this.ext.left + ',' + this.ext.right + ',' + this.ext.top + ',' + this.ext.bottom;
+    const fk = w + 'x' + h;
     if (!this.bview || this._fitKey !== fk) this.bview = { ...this.base };
     this._fitKey = fk; this._easeBase = false;
     this.applyView(true);
@@ -216,6 +216,10 @@ export class View {
 
   // ---------- store set dressing (rebuilt per game; the shapes live in js/model/) ----------
   setGame(game) {
+    const reno = game.lastReno || null; game.lastReno = null;   // set by Game.renovate(): which sides grew
+    const oldC = this.bounds ? Math.round(this.bounds.R - this.bounds.L) : 0, oldR = this.bounds ? Math.round(this.bounds.B - this.bounds.T) : 0;   // old room size in cells
+    const hadShell = !!this.stat;
+    if (!(reno && hadShell)) this.bview = null;   // new store / retry: snap the camera frame; a renovation lets it glide
     this.game = game;
     OX = (COLS - 1) / 2; OZ = (ROWS - 1) / 2;
     const e = side => game.counterSide === side ? 1.7 : game.doorSide === side ? 3.2 : 0.5;   // how far each side sticks out of the floor: counter strip, sidewalk on the door side
@@ -235,6 +239,32 @@ export class View {
     this.stat = group; this.clerk = clerk; this.scene.add(group);
     this.blackenEdges(group);
     this.pathVersion = -1;
+    this.dyn.position.set(0, 0, 0);
+    this.reno = null;
+    if (reno && hadShell && oldC && oldR) this.startReno(reno, oldC, oldR);
+  }
+  // ---------- renovation animation: the new floor + walls pop out from the old footprint (ease-out-back), while the whole store slides to its new centre ----------
+  startReno(g, oc, orw) {
+    const L = this.bounds.L, R = this.bounds.R, T = this.bounds.T, B = this.bounds.B;
+    const kx = oc / (R - L), kz = orw / (B - T);
+    // old footprint, in the new world: the old room started g.l / g.t cells in
+    const Lo = wx(g.l - 0.5), Ro = wx(g.l + oc - 0.5), To = wz(g.t - 0.5), Bo = wz(g.t + orw - 0.5);
+    const piv = (lo, k, l0) => (1 - k) < 1e-6 ? 0 : (lo - k * l0) / (1 - k);
+    // items keep their place on screen: new world = old world + s, so start everything shifted back by -s
+    this.reno = { t: 0, dur: 0.95, kx, kz, px: piv(Lo, kx, L), pz: piv(To, kz, T), sx: (g.l - g.r) / 2, sz: (g.t - g.b) / 2 };
+    this.renoStep(0);
+  }
+  renoStep(dt) {
+    const r = this.reno; if (!r || !this.stat) return;
+    r.t = Math.min(1, r.t + dt / r.dur);
+    const u = r.t - 1, ease = 1 - Math.pow(1 - r.t, 3);   // ease-out cubic for the slide
+    const c1 = 2.1, eb = 1 + (c1 + 1) * u * u * u + c1 * u * u;                             // ease-out-back: overshoots a little, then settles = the pop
+    const sx = r.kx + (1 - r.kx) * eb, sz = r.kz + (1 - r.kz) * eb, sy = 0.45 + 0.55 * Math.min(1.12, eb);
+    const ox = -r.sx * (1 - ease), oz = -r.sz * (1 - ease);
+    this.stat.scale.set(sx, sy, sz);
+    this.stat.position.set(r.px * (1 - sx) + ox, 0, r.pz * (1 - sz) + oz);
+    this.dyn.position.set(ox, 0, oz);
+    if (r.t >= 1) { this.stat.scale.set(1, 1, 1); this.stat.position.set(0, 0, 0); this.dyn.position.set(0, 0, 0); this.reno = null; }
   }
   // the store shell (walls, frame, ledges) was dark blue / purple: recolor every dark blue-ish lit material in it to black
   blackenEdges(group) {
@@ -1949,6 +1979,7 @@ export class View {
     this.camera.position.set(offX + this.camDir.x * 30 + (Math.random() - 0.5) * sh, 0.2 + this.camDir.y * 30 + (Math.random() - 0.5) * sh, offZ + this.camDir.z * 30);
     this.camera.lookAt(offX, 0.2, offZ);
     this.stepView(dt);
+    this.renoStep(dt);
 
     // two-pass: low-res target, then nearest-neighbour upscale
     this.renderer.setRenderTarget(this.rt);
