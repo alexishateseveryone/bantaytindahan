@@ -217,18 +217,31 @@ const sfx = {
   lost: () => arp([392, 330, 262, 196], 0.18, 0.35, 'sawtooth', 0.045),
 };
 // every button gets a soft click (the action itself - build, upgrade, sell, fix - adds its own sound)
-let musicOn = false;
+let musicOn = true;   // try to play the title music right away; the browser may block it until the first tap / key, so it keeps retrying
+// any real user gesture: unlock audio and un-mute music that had to start muted (browsers allow muted autoplay, never sound before a gesture)
+const unlockMusic = () => { musicOn = true; audio(); showMusicHint(false); if (typeof music !== 'undefined') for (const k in music) if (music[k]._mutedStart) { music[k].muted = false; music[k]._mutedStart = false; } };
+['pointerup', 'mousedown', 'click', 'touchend', 'wheel'].forEach(ev => window.addEventListener(ev, unlockMusic, { capture: true, passive: true }));
 document.addEventListener('pointerdown', e => {
-  musicOn = true; audio();
+  unlockMusic();
   const b = e.target.closest && e.target.closest('button');
   if (b && !b.disabled) sfx.click();
 }, true);
-window.addEventListener('keydown', () => { musicOn = true; audio(); }, true);
+window.addEventListener('keydown', unlockMusic, true);
 
 // background music: assets/sfx/start.mp3 on the title screen, assets/sfx/newday.mp3 by day, assets/sfx/robbery.mp3 while burglars are in the store. Cross-fades.
 const MUSIC_VOL = 0.4;
 const music = { title: new Audio('assets/sfx/start.mp3'), day: new Audio('assets/sfx/newday.mp3'), night: new Audio('assets/sfx/robbery.mp3') };
 let musicWant = null;
+let musicHint = null;
+function showMusicHint(on) {   // browsers never allow sound before the first tap: say so, instead of looking broken
+  if (on && !musicHint && !running) {
+    musicHint = document.createElement('div');
+    musicHint.textContent = '🔊 Tap anywhere to turn the music on';
+    musicHint.style.cssText = 'position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:20;padding:9px 16px;border-radius:99px;background:rgba(34,24,18,.88);color:#fff3dc;font:600 14px/1 var(--cf);pointer-events:none;animation:fadeIn .4s ease';
+    document.body.appendChild(musicHint);
+  } else if (!on && musicHint) { musicHint.remove(); musicHint = null; }
+}
+for (const k in music) { music[k].addEventListener('error', () => console.warn('[music] cannot load', music[k].src)); }
 for (const k in music) { music[k].loop = true; music[k].preload = 'auto'; music[k].volume = 0; }
 function musicTick(dt) {
   for (const k in music) {
@@ -236,7 +249,10 @@ function musicTick(dt) {
     m.volume = Math.max(0, Math.min(1, m.volume + Math.sign(diff) * Math.min(Math.abs(diff), dt * 0.7)));
     if (want > 0 && m.paused && !m._busy && performance.now() > (m._retry || 0)) {
       m._busy = true;
-      m.play().catch(() => { m._retry = performance.now() + 3000; }).finally(() => { m._busy = false; });   // blocked or missing file: try again later
+      m.play()
+        .catch(err => { console.info('[music] autoplay blocked until the first tap:', err && err.name); m.muted = true; m._mutedStart = true; showMusicHint(true); return m.play(); })   // sound blocked before a gesture: start it muted, un-mute on the first tap / key
+        .catch(err => { console.warn('[music] play failed:', err && err.name, m.src); m.muted = false; m._mutedStart = false; m._retry = performance.now() + 500; showMusicHint(true); })   // still blocked or file missing: try again soon
+        .finally(() => { m._busy = false; });
     } else if (want === 0 && m.volume <= 0.001 && !m.paused) { m.pause(); m.currentTime = 0; }
   }
 }
