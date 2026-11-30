@@ -1,5 +1,7 @@
 // UI, input, save data, audio and the main loop
-import { Game, peso, pesoN, ITEMS, BUILD_ORDER, SKILLS, BONUS_CARDS, PESO, UNLOCKS, SKILL_UNLOCKS, MAX_LEVEL, MAX_STOCK, MAX_ROOM, ROOM_BASE, ROOM_STEP, RENO_COST, STATUE_RANGE, MAX_PERMIT, PERMIT_FOR_RENO, ITEM_LIMITS, UNLOCK_DAY, BOSS_INFO } from './game.js';
+import { Game, peso, pesoN, ITEMS, BUILD_ORDER, SKILLS, BONUS_CARDS, PESO, UNLOCKS, SKILL_UNLOCKS, MAX_LEVEL, MAX_STOCK, MAX_ROOM, ROOM_BASE, ROOM_STEP, RENO_COST, STATUE_RANGE, MAX_PERMIT, PERMIT_FOR_RENO, ITEM_LIMITS, UNLOCK_DAY, BOSS_INFO, BOSS_ORDER, BOSS_START, BOSS_EVERY, bossForDay, START_CASH, COLS, ROWS, setRoom } from './game.js';
+import { createDirector } from './titlecam.js';   // the cinematic camera of the title screen
+import { prepare as prepPreview, drawStore, emptyStore } from './slotpreview.js';   // pixelated 3D store thumbnails for the save slots
 import { View } from './view.js';
 import { pxText, setHTML, pxEmoji, pxifyStatic } from './ui/icons.js';
 import { createTarotStage } from './tarot3d.js';
@@ -245,6 +247,14 @@ window.addEventListener('keydown', unlockMusic, true);
 // background music: assets/sfx/start.mp3 on the title screen, assets/sfx/newday.mp3 by day, assets/sfx/robbery.mp3 while burglars are in the store. Cross-fades.
 const MUSIC_VOL = 0.4;
 const music = { title: new Audio('assets/sfx/start.mp3'), day: new Audio('assets/sfx/newday.mp3'), night: new Audio('assets/sfx/robbery.mp3') };
+// each boss fight has its own theme in assets/sfx/boss/ (plays from the moment the boss spawns until he is down; then the normal night music comes back)
+const BOSS_MUSIC = { bombexpert: 'bombamantheme', gunslinger: 'holdapertheme', motoduo: 'ridingtheme', doorrobber: 'doortheme' };
+for (const t in BOSS_MUSIC) { music['boss_' + t] = new Audio('assets/sfx/boss/' + BOSS_MUSIC[t] + '.mp3'); music['boss_' + t]._boss = true; }
+function bossMusicKey() {   // the boss that is alive right now (if any) decides the track
+  if (!game || game.phase !== 'wave') return null;
+  const b = game.enemies.find(e => e.boss && !e.dead);
+  return b && BOSS_MUSIC[b.type] ? 'boss_' + b.type : null;
+}
 let musicWant = null;
 let musicHint = null;
 function showMusicHint(on) {   // browsers never allow sound before the first tap: say so, instead of looking broken
@@ -256,10 +266,11 @@ function showMusicHint(on) {   // browsers never allow sound before the first ta
   } else if (!on && musicHint) { musicHint.remove(); musicHint = null; }
 }
 for (const k in music) { music[k].addEventListener('error', () => console.warn('[music] cannot load', music[k].src)); }
-for (const k in music) { music[k].loop = true; music[k].preload = 'auto'; music[k].volume = 0; }
+for (const k in music) { music[k].loop = true; music[k].preload = music[k]._boss ? 'none' : 'auto'; music[k].volume = 0; }
 function musicTick(dt) {
+  const bossKey = running ? bossMusicKey() : null, pick = running ? (bossKey || musicWant) : 'title';
   for (const k in music) {
-    const m = music[k], want = musicOn && !muted && (running ? musicWant : 'title') === k ? settings.music * 0.8 : 0, diff = want - m.volume;   // title screen / menus: start.mp3
+    const m = music[k], want = musicOn && !muted && pick === k ? settings.music * 0.8 : 0, diff = want - m.volume;   // title screen / menus: start.mp3
     m.volume = Math.max(0, Math.min(1, m.volume + Math.sign(diff) * Math.min(Math.abs(diff), dt * 0.7)));
     if (want > 0 && m.paused && !m._busy && performance.now() > (m._retry || 0)) {
       m._busy = true;
@@ -316,7 +327,7 @@ pxifyStatic();
 // the run is saved in localStorage: at the start of every day (layout, machines, cash, upgrades) and while you build in prep.
 // Closing the game mid-day puts you back at the moment you opened that day.
 function saveRun() {
-  if (!game || !running || game.sandbox) return;
+  if (!game || !running || game.sandbox || game.custom) return;
   const snap = (game.phase === 'prep' || game.phase === 'restock') ? game.snapshot() : game.daySnap;
   if (!snap) return;
   snap.paidOut = game.paidOut;
@@ -325,11 +336,12 @@ function saveRun() {
 const SAVE_EVENTS = new Set(['place', 'sell', 'upgrade', 'stock', 'service', 'replace', 'unlock', 'renovate', 'permit', 'dayStart', 'newDay', 'restock', 'retry', 'waveClear', 'lost', 'bonusCards']);
 
 // every run starts in a freshly generated store (or your saved one), shown behind the title plate
-function newStore(fresh = false, sandbox = false) {
+function newStore(fresh = false, sandbox = false, withDemo = true, custom = null) {
   if (fresh) { save.run = null; save.tutDone = false; save.tutStep = 0; persist(); }   // a brand new store plays Sara's tutorial again
   game = new Game({});
   game.on = onEvent;
-  if (sandbox) devSetup(game);
+  if (custom) customSetup(game, custom);
+  else if (sandbox) devSetup(game);
   else if (save.run) { try { game.restore(save.run); } catch (e) { save.run = null; game = new Game({}); game.on = onEvent; } }
   view.setGame(game); view.menu = true; view.tod = 0; view.resetView();
   running = false; selected = null; pickedTower = null; moving = null; drag = null; preview = null; speed = 1; resetMulti();
@@ -337,19 +349,21 @@ function newStore(fresh = false, sandbox = false) {
   $('hud').classList.add('off'); $('info').classList.add('off'); $('dock').classList.add('off'); $('skillSlots').classList.add('off'); closeTray(); setTab('stocks'); $('title').classList.remove('off', 'pop', 'slotsOut'); closeSlots(false); $('stage').classList.add('menu'); $('t-restart').classList.add('off');
   niQueue.length = 0; newItemEl.classList.remove('on'); newItemThen = null; newItemDay = 0;
   closeModal(); hideTarot(); buildCards(); refresh(); tutStop(); hideBossBanner(true);
+  if (!sandbox && !custom && withDemo) startDemo();   // the title screen shows a random store playing itself
 }
 
 function startRun() {
+  stopDemo();   // back to the real store (and its room size)
   running = true; view.menu = false; selected = null;
   $('stage').classList.remove('menu'); $('title').classList.add('pop'); setTimeout(() => { if (running) $('title').classList.add('off'); }, 480);
   $('hud').classList.remove('off'); $('info').classList.remove('off'); $('dock').classList.remove('off'); $('skillSlots').classList.remove('off');
-  banner(game.sandbox ? '🛠 SANDBOX: unlimited money, everything unlocked' : game.wave ? `☀ Day ${game.wave + 1} — welcome back` : '☀ Day 1 — stock up, then open the store!'); refresh();
+  banner(game.custom ? `⚔ ${BOSS_INFO[game.custom].title}: build with ${peso(CUSTOM_CASH / PESO)}, then open the store` : game.sandbox ? '🛠 SANDBOX: unlimited money, everything unlocked' : game.wave ? `☀ Day ${game.wave + 1} — welcome back` : '☀ Day 1 — stock up, then open the store!'); refresh();
   if (game.phase === 'restock') restockFlow();
   tutStart();
 }
 
 function bankProgress() {   // no paycheck any more: only remembers the best night
-  if (!game || game.sandbox) return 0;
+  if (!game || game.sandbox || game.custom) return 0;
   save.best = Math.max(save.best, game.wave); persist();
   return 0;
 }
@@ -466,14 +480,14 @@ function fillNewItem(id, sub) {
   fitNewItem(); requestAnimationFrame(fitNewItem); setTimeout(fitNewItem, 250);   // again once the image / fonts have settled
 }
 function showSkillUnlock(id) {
-  if (!game || game.sandbox || !ITEMS[id]) return;
+  if (!game || game.sandbox || game.custom || !ITEMS[id]) return;
   if (overlayOpen()) { if (!niQueue.includes(id)) niQueue.push(id); return; }
   newItemThen = null; fillNewItem(id, 'Skill unlocked!');
 }
 let newItemDay = 0;
 // shows the new-item receipt for this day (if there is one) and returns true; `then` runs after GOT IT!
 function showNewItem(day, then) {
-  if (!game || game.sandbox || day <= 1 || newItemDay === day) return false;
+  if (!game || game.sandbox || game.custom || day <= 1 || newItemDay === day) return false;
   const id = Object.keys(UNLOCK_DAY).find(k => UNLOCK_DAY[k] === day && ITEMS[k]);
   if (!id || game.isUnlocked(id)) return false;
   newItemDay = day; newItemThen = then || null;
@@ -578,10 +592,13 @@ function onEvent(type, d) {
     case 'newDay': banner(`☀ Day ${d.n} — restock and open up`); setTimeout(() => showNewItem(d.n), 350); break;
     case 'shelfBreak': sfx.crash(); floatText(d.shelf.x, d.shelf.y, 'Shelf smashed!', 'bad', 1.4); break;
     case 'shoot': sfx.shoot(d.tower.type); break;
-    case 'kill': sfx.kill(); floatText(d.enemy.x, d.enemy.y, '+' + peso(d.cash)); if (d.enemy === bb.ref) { floatText(d.enemy.x, d.enemy.y, 'BOSS DOWN!', 'good', 2.4); sfx.win(); hideBossBanner(); } break;
+    case 'kill': if (d.enemy.boss) noteBossBeaten(d.enemy.type); sfx.kill(); floatText(d.enemy.x, d.enemy.y, '+' + peso(d.cash)); if (d.enemy === bb.ref) { floatText(d.enemy.x, d.enemy.y, 'BOSS DOWN!', 'good', 2.4); sfx.win(); hideBossBanner(); } break;
+    case 'customWin': setTimeout(() => showCustomOver(true), 1400); break;
     case 'bossSpawn': sfx.bossHorn(); showBossBanner(d.enemy, d.info); break;
     case 'raidStart': sfx.bossHorn(); break;   // no raid banners
     case 'raidEnd': break;
+    case 'floodSurge': sfx.waterBurst(); sfx.slam(); floatText(d.x, d.y, '🌊 FLASH FLOOD!', 'bad', 2.6); break;
+    case 'floodEnd': break;
     case 'robTornadoHit': sfx.crash(); floatText(d.x, d.y, '💥 CRASH!', 'bad', 1.8); break;
     case 'robTornadoBurst': sfx.slam(); floatText(d.x, d.y, 'ROBBERS EVERYWHERE!', 'bad', 2.6); break;
     case 'aim': sfx.tick(); floatText(d.x, d.y, '🎯', 'bad', 1.3); break;
@@ -637,7 +654,7 @@ function onEvent(type, d) {
     case 'towerBlast': floatText(d.tower.x, d.tower.y, 'BOOM!', 'bad', 1.8); break;
     case 'service': sfx.fix(); floatText(d.tower.x, d.tower.y, 'Serviced', 'good', 1.6); break;
     case 'replace': sfx.replace(); floatText(d.tower.x, d.tower.y, 'Replaced!', 'good', 1.6); break;
-    case 'waveStart': sfx.wave(); banner(d.subs > 1 ? `🌙 Night ${d.n} — wave 1/${d.subs}` : `🌙 Night ${d.n} — burglars!`); break;
+    case 'waveStart': sfx.wave(); banner(game.custom ? `⚔ ${BOSS_INFO[game.custom].title}!` : d.subs > 1 ? `🌙 Night ${d.n} — wave 1/${d.subs}` : `🌙 Night ${d.n} — burglars!`); break;
     case 'subClear': sfx.win(); banner(`Wave ${d.sub}/${d.subs} cleared — next one in ${d.gap}s`); break;
     case 'subWave': sfx.wave(); banner(d.sub === d.subs ? `🌙 Final wave ${d.sub}/${d.subs}!` : `🌙 Wave ${d.sub}/${d.subs}`); break;
     case 'perma': if (d.id === 'p_greed') { banner('🤑 GREED +' + peso(d.cash)); sfx.win(); } else if (d.id === 'p_chain') banner('💥 Chain Reaction!'); else if (d.id === 'p_13th') { banner('🎁 13TH MONTH +' + peso(d.cash)); sfx.win(); } break;
@@ -1073,7 +1090,7 @@ function refresh() {
   $('lives').textContent = game.lives; $('cash').textContent = pesoN(game.cash);
   const ck = game.clock();
   setHTML($('hour'), `${ck.icon} ${ck.text}`);
-  $('waveTxt').textContent = game.phase === 'wave' ? (game.raid ? `NIGHT ${game.wave + 1} · RAID` : game.subWaves > 1 ? `NIGHT ${game.wave + 1} · WAVE ${game.subWave}/${game.subWaves}` : `NIGHT ${game.wave + 1}`) : `DAY ${game.wave + 1}`;
+  $('waveTxt').textContent = game.custom ? (game.isNight ? 'BOSS FIGHT' : 'PREPARE') : game.phase === 'wave' ? (game.raid ? `NIGHT ${game.wave + 1} · RAID` : game.subWaves > 1 ? `NIGHT ${game.wave + 1} · WAVE ${game.subWave}/${game.subWaves}` : `NIGHT ${game.wave + 1}`) : `DAY ${game.wave + 1}`;
   $('clock').classList.toggle('night', game.isNight);
   const rs = $('restockAll'), cost = game.restockCost();
   $('rsCost').textContent = pesoN(cost); rs.disabled = cost === 0 || game.cash < cost || game.phase === 'lost';   // restock-all only when you can afford the whole refill
@@ -1641,6 +1658,7 @@ function showRestock() {
 // losing never wipes anything: the same day just starts again with the same store, cash and upgrades
 function showLost(again = false) {
   if (!game || game.phase !== 'lost') return;
+  if (game.custom) { showCustomOver(false); return; }   // custom battle: one try, no retry
   if (!again) bankProgress();
   openModal(`<h1>YOU HAVE BEEN ROBBED!</h1>
     <div class="sub">They cleaned you out on night ${game.wave + 1}. The cops showed up, the store is yours again. Nothing is lost.</div>
@@ -1678,12 +1696,12 @@ function voicePlay(n) {
 const openFirst = () => panelFolded ? tv(0, 'Pindutin muna ang RECEIPT button sa kanang-ibaba para buksan ang resibo. 🧾') : null;
 const TUT = [
   { id: 'hello', say: [
-    ['Ay, ikaw pala yung nag-apply kahapon! Buti naman dumating ka. 😄', 'point', 1],
-    ['Ako si Sara. Ako ang magtuturo sa iyo ngayong unang araw. Madali lang ito, promise!', null, 2],
-    ['Ganito ang takbo dito: sa umaga, mamimili ang mga customer. Pagdating ng gabi, papasok ang mga magnanakaw para nakawin ang kaha natin.', null, 3],
+    ['Ay, ikaw pala yung nag-apply kahapon! Buti naman dumating ka. ', 'point', 1],
+    ['Ako nga pala si Sara! yung may ari ng tindahan. Tuturuan kita pano gawa dito, madali lang..  pramis!', null, 2],
+    ['Buti nag apply ka... medyo busy nadin kasi ako sa main job ko, di ko nadin nababantayan ng maayos tong tindahan ko.', null, 3],
     ['Kaya unahin muna natin ang mga shelf. Doon kasi bumibili ang mga customer.', null, 4] ] },
   { id: 'receipt', onEnter: () => setPanelFolded(true), say: [
-    ['Nakikita mo ba ang RECEIPT button sa kanang-ibaba, sa itaas ng OPEN STORE? 🧾', 'point', 5],
+    ['Nakikita mo ba ang RECEIPT button sa kanang-ibaba, sa itaas ng OPEN STORE? ', 'point', 5],
     ['Itinago ko muna ang resibo para hindi ito nakaharang. Diyan mo bibilhin ang lahat ng gamit sa tindahan.', null, 6] ] },
   { id: 'receiptOpen', task: () => tv(7, 'Pindutin ang RECEIPT button sa bottom-right para buksan ang resibo.'),
     done: () => !panelFolded, hint: () => '#rcToggle' },
@@ -1705,10 +1723,10 @@ const TUT = [
   { id: 'go', task: () => tv(17, 'Pindutin mo tong OPEN STORE sa baba pre, para magbukas na tayo. Paldo paldo! HAHAHAHA'), done: () => game.phase !== 'prep', hint: () => '#go' },
   { id: 'watch', task: () => tv(18, 'Eto na bukas na tayo!, Tignan mo kung paano ang flow ng tindahan, basic lang diba, after nila kumuha ng item sa shelf. Pupunta sila sa counter para mag bayad.'), done: () => game.served > 0 },
   { id: 'vend', say: [
-    ['Tingnan mo, may kita na tayo! 💰', 'point', 19],
+    ['ORAYT! May kita na agad tayo sabi sayo madali lang e', 'point', 19],
     ['Pero di lang dito natatapos to. Mamaya may mga kupal na nanakawin nanaman yung mga kita natin', null, 20],
     ['Nakakainis lang, ako ung gumagastos at nagpapakahirap, tapos di lang din ako ung makikinabang... mamaya magegets mo din kung pano inis ko.', 'disappointed', 21],
-    ['Kaya ikaw na bahala jan, putangina! Bugbugin mo yang mga hayop na yan... [exhales sharply] hanggang di na makabalek dito, mga punyeta talaga!', 'angry', 22],
+    ['Kaya ikaw na bahala jan, putangina! Bugbugin mo yang mga hayop na yan... hanggang di na makabalek dito, mga punyeta talaga!', 'angry', 22],
     ['Maglagay ka netong vending machine, etong vending machine nato inorder ko sa ibang bansa to, di to basta basta vending machine lang! Ilagay mo malapit sa pinto... or ket saan mo gusto.', null, 23] ] },
   { id: 'vendTask', marks: true,
     task: () => selected !== 'cans' && openFirst() ? openFirst() : selected === 'cans' ? tv(24, 'Itap molang ung vending machine tapos pili ka ng sahig saan mo gusto ilagay... ganun lang tulad kanina!.') : tv(25, 'Sa resibo, piliin ang Vending Machine sa grid at pindutin ang BUILD, tapos ilagay ito malapit sa pinto.'),
@@ -1987,7 +2005,7 @@ function tutTick() {
   } else { tutHint(null); tutMarks(false); }
 }
 function tutStart() {
-  if (save.tutDone || tut.on || !game || game.sandbox) return;
+  if (save.tutDone || tut.on || !game || game.sandbox || game.custom) return;
   if (game.wave > 0 || (save.tutDone === undefined && save.best > 0)) { save.tutDone = true; persist(); return; }   // veterans who never saw it skip it; a restarted run replays it
   tutBuildUI(); tut.on = true; sara.classList.remove('off'); saraPose = ''; saraDraw = ''; saraLoad(); if (!saraAnim) saraAnim = requestAnimationFrame(saraFrame);
   let st = save.tutStep || 0;   // resume where we left off; a rolled-back day (no sales yet) goes back to opening the store
@@ -2007,12 +2025,93 @@ function tutEnd(done) {
 const tutStop = () => tutEnd(false);   // back to the menu: pause the tutorial, resume next time
 setInterval(tutTick, 150);
 
+// ---------- title screen: a random store that plays itself, filmed by a moving camera ----------
+// A second Game runs behind the title: a randomly generated store (random size, shelf rows, machines) opens in the morning, fights the burglars at night,
+// picks a card, and goes on to the next day. It can't be lost. The camera director (titlecam.js) flies around it: orbits, top-down, close-ups, follow shots.
+const demo = { on: false, g: null, plan: [], want: 0, wait: 0, tend: 0, ph: '' };
+const director = createDirector(view);
+const dRnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+const dPick = a => a[Math.floor(Math.random() * a.length)];
+const DEMO_TOWERS = BUILD_ORDER.filter(id => ITEMS[id].kind === 'tower');
+function demoBuild() {
+  const lvl = dPick([0, 0, 1, 1, 2]);
+  const g = new Game({ meta: { room: lvl } });   // (this also sets the global room size to this store)
+  g.unlocked = new Set(BUILD_ORDER); g.permit = MAX_PERMIT; g.cash = 1e6; g.maxLives = g.lives = 999;
+  g.wave = dRnd(5, 13);
+  // shelf rows run along the way customers walk (door wall -> counter wall), with gaps so everybody can get through
+  const vertical = g.counterSide === 'top', plan = [], A = vertical ? COLS : ROWS, B = vertical ? ROWS : COLS, off = dRnd(0, 1);
+  for (let a = 2 + off; a < A - 2; a += 2) for (let b = 2; b < B - 2; b++) {
+    if ((b + a * 3) % 5 === 0 || Math.random() < 0.07) continue;
+    const x = vertical ? a : b, y = vertical ? b : a, type = Math.random() < 0.12 ? 'fruit' : 'shelf';
+    if (g.place(type, x, y)) plan.push([type, x, y]);
+  }
+  demo.plan = plan; demo.want = Math.min(10 + lvl * 3, 7 + lvl * 2 + Math.round(g.wave * 0.7));
+  demoMachines(g);
+  for (const t of g.towers) if (t.kind === 'tower') { const n = dRnd(0, Math.min(2, 1 + Math.floor(g.wave / 8))); for (let i = 0; i < n; i++) g.upgrade(t); }
+  g.cash = 20000;
+  return g;
+}
+// add machines until there are `demo.want`, most of them near the doors (that's where the fight is)
+function demoMachines(g) {
+  let have = g.towers.filter(t => t.kind === 'tower').length;
+  for (let tries = 0; have < demo.want && tries < 300; tries++) {
+    const type = dPick(DEMO_TOWERS), near = Math.random() < 0.6 && g.spawns.length, sp = near ? dPick(g.spawns) : null;
+    const x = sp ? sp.x - sp.ox * dRnd(2, 4) + dRnd(-3, 3) : dRnd(1, COLS - 2), y = sp ? sp.y - sp.oy * dRnd(2, 4) + dRnd(-3, 3) : dRnd(1, ROWS - 2);
+    if (g.place(type, x, y)) { have++; const t = g.towers[g.towers.length - 1]; if (t && Math.random() < 0.5) g.upgrade(t); }
+  }
+}
+// the demo's shopkeeper: refill, fix, rebuild and grow the store between (and during) the fights
+function demoTend(g, deep) {
+  g.cash = Math.max(g.cash, 20000); g.lives = g.maxLives = 999;
+  g.restockAll();
+  for (const t of g.towers) if (t.kind === 'tower') { if (t.broken && t.broken !== 'destroyed') g.replace(t); else if (g.needsService(t) && t.wear > 0.5) g.service(t); }
+  if (!deep) return;
+  for (const [type, x, y] of demo.plan) if (!g.shelfAt(x, y)) g.place(type, x, y);
+  demo.want = Math.min(10 + g.room * 3 + 4, Math.max(demo.want, 7 + g.room * 2 + Math.round(g.wave * 0.7)));
+  demoMachines(g);
+  const ts = g.towers.filter(t => t.kind === 'tower'); for (let i = 0; i < 2 && ts.length; i++) g.upgrade(dPick(ts));
+}
+function startDemo() {
+  demo.on = true;
+  const g = demoBuild();
+  g.on = (type, d) => view.onEvent(type, d);   // pictures only: no sounds, banners or saving
+  demo.g = g; demo.wait = 1.5; demo.tend = 0; demo.ph = '';
+  view.setGame(g); view.tod = 0; view.resetView(); view.menu = true;
+  director.reset(g);
+}
+function stopDemo() {
+  if (!demo.on) return;
+  demo.on = false; demo.g = null; view.stopCine();
+  setRoom(game.room); view.setGame(game); view.tod = 0; view.resetView();   // the real store is back (with its own room size)
+}
+function demoFrame(dt) {
+  const g = demo.g; if (!g) return;
+  if (g.phase !== demo.ph) { demo.ph = g.phase; demo.wait = g.phase === 'restock' ? 1.6 : g.phase === 'prep' ? 1.8 : 0; }
+  demo.wait -= dt; demo.tend -= dt;
+  if (g.phase === 'prep') { if (demo.wait <= 0) { demoTend(g, true); g.startDay(); } }
+  else if (g.phase === 'restock') { if (demo.wait <= 0 && g.choices.length) g.pickUpgrade(dPick(g.choices).id); }
+  else if (g.phase === 'lost' || g.wave > 34) { startDemo(); return; }   // (it can't really be lost) a new random store
+  else if (demo.tend <= 0) { demo.tend = 2.5; demoTend(g, false); }
+  g.lives = 999;
+  g.update(g.phase === 'morning' ? dt * 2 : dt);   // the shopping day runs twice as fast
+  director.update(dt);
+}
+// the title screen is a live picture: no blur, only a little darker, with a soft vignette and cinema bars so the logo stays readable
+const demoCss = document.createElement('style');
+demoCss.textContent = `#stage.menu #view{filter:brightness(.86) saturate(1.08)!important}
+#stage.menu::after{content:'';position:absolute;inset:0;z-index:2;pointer-events:none;
+  background:linear-gradient(#000 0,#000 calc(var(--ah,100vh) * .055),transparent calc(var(--ah,100vh) * .055),transparent calc(100% - var(--ah,100vh) * .055),#000 calc(100% - var(--ah,100vh) * .055)),
+  radial-gradient(ellipse at 50% 50%,rgba(0,0,0,0) 45%,rgba(0,0,0,.5) 100%)}
+#stage.menu #title{z-index:3} #stage.menu #sbBtn{z-index:4}`;
+document.head.appendChild(demoCss);
+
 // ---------- loop ----------
 let last = performance.now(), clock = 0;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now; clock += dt;
   musicTick(dt); ambTick(dt); bossBannerTick();
-  if (game) {
+  if (demo.on && !running) demoFrame(dt);
+  else if (game) {
     if (game.sandbox) { game.cash = 999999; game.lives = 999; }   // dev sandbox: unlimited money, can't lose
     const was = game.phase; game.update(paused || tutHold() || overlayOpen() ? 0 : dt * speed);   // the game freezes while a NEW ITEM card or the tarot cards are open
     if (game.phase === 'wave' || game.phase === 'morning' || game.phase === 'evening' || was !== game.phase) { if (Math.floor(clock * 4) !== Math.floor((clock - dt) * 4)) refresh(); }
@@ -2023,8 +2122,8 @@ function frame(now) {
 // ---------- DEV SANDBOX: press M on the title screen. Unlimited money, everything unlocked, summon bosses, open the store ----------
 var devPanel = null, devN = 1;
 const DEV_BOSSES = [['bombexpert', '💣 Bombaman'], ['gunslinger', '🔫 Holdaper'], ['motoduo', '🏍️ Riding in Tandem'], ['doorrobber', '🚪 Door Robber']];
-const DEV_RAIDS = [['moto', '🏍️ Moto Raid'], ['fire', '🔥 Fire Incident'], ['tornado', '🌪️ Robber Tornado'], ['incident', '⚾ Robber Incident']];
-const DEV_FOES = [['sneak', 'Sneak'], ['runner', 'Runner'], ['vest', 'Vest'], ['bruiser', 'Bruiser'], ['jacket', 'Jacket'], ['molotov', 'Molotov'], ['moto', 'Motor Bandit'], ['bat', 'Bat']];
+const DEV_RAIDS = [['moto', '🏍️ Moto Raid'], ['fire', '🔥 Fire Incident'], ['tornado', '🌪️ Robber Tornado'], ['incident', '⚾ Robber Incident'], ['flood', '🌊 Flood Control']];
+const DEV_FOES = [['sneak', 'Sneak'], ['runner', 'Runner'], ['vest', 'Vest'], ['bruiser', 'Bruiser'], ['jacket', 'Jacket'], ['molotov', 'Molotov'], ['moto', 'Motor Bandit'], ['bat', 'Bat'], ['akyat', 'Akyat Bahay'], ['snatcher', 'Snatcher'], ['tambay', 'Tambay']];
 function devSetup(g) {
   g.sandbox = true; g.unlocked = new Set(BUILD_ORDER); g.permit = MAX_PERMIT; g.cash = 999999; g.lives = 999; g.maxLives = 999;
 }
@@ -2047,8 +2146,8 @@ function devAct(a, arg) {
   else if (a === 'count') devN = devN === 1 ? 5 : devN === 5 ? 10 : 1;
   else if (a === 'open') { if (g.phase === 'prep') g.startDay(); else banner('The store is already open'); }
   else if (a === 'night') { if (g.phase === 'prep' || g.phase === 'morning') { g.customers = []; g.dayQueue = []; g.phase = 'evening'; } if (g.phase === 'evening') g.startWave(); }
-  else if (a === 'prep') { g.enemies = []; g.customers = []; g.dayQueue = []; g.spawnQueue = []; g.projectiles = []; g.fires = []; g.bombs = []; g.skills = []; g.zones = []; g.fruits = []; g.donuts = []; g.rolls = []; g.eggs = []; g.tornados = []; g.robTornados = []; g.raid = null; g.swirls = []; g.gapT = 0; if (g.phase !== 'restock') g.phase = 'prep'; hideBossBanner(true); }
-  else if (a === 'kill') { for (const e of g.enemies) e.dead = true; g.robTornados = []; g.raid = null; g.fires = g.fires.filter(f => !f.foe); hideBossBanner(true); }
+  else if (a === 'prep') { g.enemies = []; g.customers = []; g.dayQueue = []; g.spawnQueue = []; g.projectiles = []; g.fires = []; g.bombs = []; g.skills = []; g.zones = []; g.fruits = []; g.donuts = []; g.rolls = []; g.eggs = []; g.tornados = []; g.robTornados = []; g.raid = null; g.flood = null; g.swirls = []; g.gapT = 0; if (g.phase !== 'restock') g.phase = 'prep'; hideBossBanner(true); }
+  else if (a === 'kill') { for (const e of g.enemies) e.dead = true; g.robTornados = []; g.raid = null; if (g.flood) g.flood.phase = 'drain'; g.fires = g.fires.filter(f => !f.foe); hideBossBanner(true); }
   else if (a === 'cards') { if (g.phase !== 'prep') { banner('Go back to prep to test cards'); return; } g.testChoices(arg); showRestock(); }
   else if (a === 'import') { devImportMenu(); return; }
   else if (a === 'maxup') { const n = g.maxUpgrades(); banner(n ? `⬆ ${n} machine${n > 1 ? 's' : ''} maxed` : 'All machines are already max level'); }
@@ -2126,24 +2225,106 @@ window.addEventListener('keydown', e => {   // M on the title screen = sandbox
   newStore(false, true); startRun();
 });
 
+// ---------- CUSTOM BATTLE: pick a boss you already beat, build with 50,000 pesos, open the store = it is night and he is coming. One night, one try ----------
+// Nothing here touches the save slots: no slot is saved, no progress is banked, and when you lose (or win) it is over and you go back to the menu.
+const CUSTOM_CASH = 50000;   // pesos you start with
+function customSetup(g, boss) {
+  g.custom = boss; g.unlocked = new Set(BUILD_ORDER); g.permit = MAX_PERMIT; g.cash = CUSTOM_CASH / PESO;
+  g.wave = BOSS_START + Math.max(0, BOSS_ORDER.indexOf(boss)) * BOSS_EVERY - 1;   // he is as strong as on the night he first shows up (night 20, 30, 40, 50)
+}
+function noteBossBeaten(type) {   // a boss falling in a normal run unlocks him for custom battles
+  if (!type || !game || game.sandbox || game.custom) return;
+  if (!Array.isArray(save.bossBeaten)) save.bossBeaten = [];
+  if (!save.bossBeaten.includes(type)) { save.bossBeaten.push(type); persist(); }
+}
+function beatenBosses() {   // recorded kills, plus every boss night your saves already got through (older saves never recorded them)
+  const set = new Set(Array.isArray(save.bossBeaten) ? save.bossBeaten : []);
+  let best = save.best || 0;
+  for (const s of save.slots) if (s && s.run && s.run.wave > best) best = s.run.wave;
+  for (let n = BOSS_START; n <= best; n += BOSS_EVERY) { const b = bossForDay(n); if (b) set.add(b); }
+  return BOSS_ORDER.filter(b => set.has(b));
+}
+function showBossPick() {
+  const pane = $('slotsPane'); if (!pane) return;
+  const beaten = beatenBosses();
+  const card = (b, i) => {
+    const info = BOSS_INFO[b], night = BOSS_START + BOSS_ORDER.indexOf(b) * BOSS_EVERY;
+    return `<div class="slotCard bossCard" data-boss="${b}" role="button" tabindex="0" aria-label="${info.title}" style="--i:${i}"><div class="slotIn">
+      <div class="slotPic bossPic"><span>${info.icon}</span></div>
+      <div class="slotName">${info.title}</div>
+      <div class="bossSub">${info.sub}</div>
+      <div class="slotStats"><span>Night ${night} strength</span></div>
+      <button class="pxb gold slotDel" data-go="${b}">⚔️ FIGHT</button></div></div>`;
+  };
+  pane.innerHTML = pxText(`<div class="pickHead"><b>CUSTOM BATTLE</b><small>One night · one try · you start with ${peso(CUSTOM_CASH / PESO)} · opening the store starts the fight</small></div>
+    ${beaten.length ? `<div class="slotRow">${beaten.map(card).join('')}</div>` : '<div class="pickEmpty">No bosses defeated yet.<br>Beat a boss in a normal run and he shows up here.</div>'}
+    <button class="pxb slotBack" id="s-back">BACK</button>`);
+  pane.querySelectorAll('.bossCard').forEach(c => c.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === c) { e.preventDefault(); startCustomBattle(c.dataset.boss); } }));
+  pane.onclick = e => { const c = e.target.closest('.bossCard'); if (c) { sfx.click(); startCustomBattle(c.dataset.boss); } };
+  $('s-back').onclick = () => showSlots();
+}
+function startCustomBattle(boss) {
+  if (!BOSS_INFO[boss]) return;
+  closeModal(); closeSlots(false);
+  newStore(false, false, false, boss); startRun();
+}
+function showCustomOver(won) {
+  if (!game || !game.custom) return;
+  const info = BOSS_INFO[game.custom];
+  openModal(won
+    ? `<h1>BOSS DEFEATED!</h1><div class="sub">${info.title} is down and the store is still standing.</div><p>Burglars busted: <b>${game.kills}</b></p>
+       <div class="row"><button class="pxb gold" id="m-menu">Back to menu</button></div>`
+    : `<h1>YOU HAVE BEEN ROBBED!</h1><div class="sub">${info.title} cleaned you out. A custom battle is one try, so this one is over.</div><p>Burglars busted: <b>${game.kills}</b></p>
+       <div class="row"><button class="pxb gold" id="m-menu">Back to menu</button></div>`);
+  $('m-menu').onclick = () => { closeModal(); newStore(); };
+}
+
 // ---------- PLAY: choose one of 5 save slots ----------
+// Five white pixel cards side by side. Each one shows a little 3D (three.js, pixelated) diorama of that store as far as you got
+// (room size, shelves, machines at their level), and under it: SLOT n, the day, the money and a delete button.
 const slotCss = document.createElement('style');
 slotCss.textContent = `#title.slotsOut{animation:slotsOut .38s cubic-bezier(.6,-.28,.74,.05) forwards;pointer-events:none}
 @keyframes slotsOut{0%{transform:translateY(-50%) scale(1);opacity:1}100%{transform:translateY(-50%) scale(0);opacity:0}}
-#slotsPane{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;pointer-events:none}
+#slotsPane{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(20px * var(--ui));pointer-events:none;font-family:var(--cf);padding:0 max(10px,env(safe-area-inset-right)) 0 max(10px,env(safe-area-inset-left))}
 #slotsPane>*{pointer-events:auto}
-#slotsPane .slotRow{display:flex;gap:6px;align-items:stretch;width:min(270px,66vw);filter:drop-shadow(4px 4px 0 rgba(0,0,0,.65));opacity:0;transform:scale(0);animation:slotPop .38s cubic-bezier(.3,1.5,.5,1) forwards;animation-delay:calc(var(--i)*60ms + 250ms)}
-#slotsPane .slotRow .choice{flex:1;width:auto;margin:0;min-width:0;padding:8px 10px}
-#slotsPane .slotRow .pxb.sq{flex:none;align-self:center}
-#slotsPane .slotBack{width:min(150px,40vw);filter:drop-shadow(4px 4px 0 rgba(0,0,0,.65));opacity:0;transform:scale(0);animation:slotPop .38s cubic-bezier(.3,1.5,.5,1) forwards;animation-delay:600ms}
+#slotsPane .slotRow{display:flex;gap:calc(14px * var(--ui));width:min(calc(var(--aw,100vw) - 24px),1200px);align-items:stretch;justify-content:center}
+/* the hard pixel shadow sits on the wrapper (the card itself is clipped to stair-stepped corners and can't cast one) */
+#slotsPane .slotCard{--u:4px;flex:1 1 0;min-width:0;max-width:240px;cursor:pointer;filter:drop-shadow(5px 5px 0 rgba(0,0,0,.65));opacity:0;transform:scale(0);animation:slotPop .38s cubic-bezier(.3,1.5,.5,1) forwards;animation-delay:calc(var(--i) * 70ms + 200ms);-webkit-tap-highlight-color:transparent;outline:0}
+#slotsPane .slotIn{box-sizing:border-box;height:100%;display:flex;flex-direction:column;gap:calc(7px * var(--ui));padding:calc(10px * var(--ui)) calc(10px * var(--ui)) calc(11px * var(--ui));background:#fff;color:#2a2622;box-shadow:none!important;border:0!important;
+  transition:transform .12s ease;clip-path:polygon(0 calc(var(--u)*2),var(--u) calc(var(--u)*2),var(--u) var(--u),calc(var(--u)*2) var(--u),calc(var(--u)*2) 0,calc(100% - var(--u)*2) 0,calc(100% - var(--u)*2) var(--u),calc(100% - var(--u)) var(--u),calc(100% - var(--u)) calc(var(--u)*2),100% calc(var(--u)*2),100% calc(100% - var(--u)*2),calc(100% - var(--u)) calc(100% - var(--u)*2),calc(100% - var(--u)) calc(100% - var(--u)),calc(100% - var(--u)*2) calc(100% - var(--u)),calc(100% - var(--u)*2) 100%,calc(var(--u)*2) 100%,calc(var(--u)*2) calc(100% - var(--u)),var(--u) calc(100% - var(--u)),var(--u) calc(100% - var(--u)*2),0 calc(100% - var(--u)*2))}
+@media (hover:hover){#slotsPane .slotCard:hover .slotIn{transform:translateY(-5px)}}
+#slotsPane .slotCard:active .slotIn,#slotsPane .slotCard:focus-visible .slotIn{transform:translateY(2px)}
+#slotsPane .slotPic{position:relative;width:100%;aspect-ratio:4/3;display:grid;place-items:center}
+#slotsPane .slotPic canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges;image-rendering:pixelated}
+#slotsPane .slotCard.empty .slotPic canvas{filter:grayscale(1);opacity:.28}
+#slotsPane .slotNew{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;font:700 max(11px,calc(16px * var(--ui)))/1.1 var(--cf);letter-spacing:1px;color:#8b8277}
+#slotsPane .slotCard.empty .slotNew{display:flex}
+#slotsPane .slotTag{position:absolute;left:0;top:0;padding:2px 6px 1px;background:#ffd23f;color:#5a3a00;font:700 max(9px,calc(12px * var(--ui)))/1.2 var(--cf);letter-spacing:.6px}
+#slotsPane .slotName{font:700 max(14px,calc(22px * var(--ui)))/1 var(--cf);letter-spacing:1px;text-transform:uppercase;color:#d4452a;text-align:center;border-top:2px dashed rgba(42,38,34,.28);padding-top:calc(8px * var(--ui))}
+#slotsPane .slotStats{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 8px;font:600 max(11px,calc(16px * var(--ui)))/1.1 var(--cf);text-transform:uppercase;color:#5b534a}
+#slotsPane .slotStats b{font-weight:700;color:#1e8a52}
+#slotsPane .slotDel{margin-top:auto;width:100%;padding:calc(8px * var(--ui)) 6px calc(6px * var(--ui));font:700 max(11px,calc(14px * var(--ui)))/1 var(--cf);letter-spacing:.6px;text-transform:uppercase;border-radius:0!important;box-shadow:inset 0 -3px 0 rgba(0,0,0,.28)!important;white-space:nowrap}
+#slotsPane .slotCard.empty .slotDel{visibility:hidden}
+#slotsPane .slotBack{width:min(calc(160px * var(--ui) + 30px),40vw);filter:drop-shadow(4px 4px 0 rgba(0,0,0,.65));opacity:0;transform:scale(0);animation:slotPop .38s cubic-bezier(.3,1.5,.5,1) forwards;animation-delay:650ms}
 @keyframes slotPop{0%{opacity:0;transform:scale(0)}100%{opacity:1;transform:scale(1)}}
-.slotRow .choice.cur{--ol:#ffd23f}.slotRow .tag{display:inline-block;margin-left:6px;padding:2px 7px;border-radius:99px;background:#ffd23f;color:#5a3a00;font:700 11px/1.2 var(--cf);vertical-align:2px}`;
+#slotsPane .modeRow{display:flex;gap:calc(14px * var(--ui));width:min(calc(var(--aw,100vw) - 24px),760px);justify-content:center}
+#slotsPane .modeBtn{flex:1 1 0;min-width:0;display:flex;align-items:center;gap:calc(12px * var(--ui));text-align:left;padding:calc(10px * var(--ui)) calc(14px * var(--ui));border-radius:0!important;filter:drop-shadow(4px 4px 0 rgba(0,0,0,.65));opacity:0;transform:scale(0);animation:slotPop .38s cubic-bezier(.3,1.5,.5,1) forwards;animation-delay:calc(var(--i) * 70ms + 200ms)}
+#slotsPane .modeBtn .mi{font-size:max(22px,calc(34px * var(--ui)));line-height:1}
+#slotsPane .modeBtn b{display:block;font:700 max(14px,calc(22px * var(--ui)))/1 var(--cf);letter-spacing:1px;text-transform:uppercase}
+#slotsPane .modeBtn small{display:block;margin-top:3px;font:600 max(10px,calc(14px * var(--ui)))/1.1 var(--cf);text-transform:uppercase;opacity:.75;letter-spacing:.4px}
+#slotsPane .pickHead{text-align:center;color:#fff3dc;text-shadow:3px 3px 0 rgba(0,0,0,.65);opacity:0;animation:slotPop .38s cubic-bezier(.3,1.5,.5,1) forwards;animation-delay:100ms}
+#slotsPane .pickHead b{display:block;font:700 max(20px,calc(32px * var(--ui)))/1 var(--cf);letter-spacing:2px;text-transform:uppercase}
+#slotsPane .pickHead small{display:block;margin-top:6px;font:600 max(11px,calc(16px * var(--ui)))/1.2 var(--cf);text-transform:uppercase;letter-spacing:.6px}
+#slotsPane .bossPic{aspect-ratio:1/1;max-height:calc(120px * var(--ui) + 30px);background:#f3ecdf}
+#slotsPane .bossPic span{font-size:max(44px,calc(72px * var(--ui)));line-height:1}
+#slotsPane .bossSub{font:600 max(11px,calc(15px * var(--ui)))/1.2 var(--cf);color:#5b534a;text-align:center;min-height:3.6em}
+#slotsPane .pickEmpty{max-width:440px;padding:calc(18px * var(--ui)) calc(22px * var(--ui));background:#fff;color:#2a2622;text-align:center;font:700 max(13px,calc(20px * var(--ui)))/1.3 var(--cf);text-transform:uppercase;filter:drop-shadow(5px 5px 0 rgba(0,0,0,.65))}`;
 document.head.appendChild(slotCss);
-function slotInfo(s) {
-  if (!s) return 'Empty — start a new store';
-  const r = s.run, d = s.t ? new Date(s.t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
-  return (r ? `Day ${r.wave + 1} · ${peso(r.cash)} · ${r.towers ? r.towers.filter(t => t.kind === 'tower').length : 0} machines` : 'Day 1 · just started') + (d ? ` · ${d}` : '');
-}
+const slotPlain = s => {   // plain-text summary (used by the delete confirmation)
+  if (!s) return 'Empty';
+  const r = s.run;
+  return r ? `Day ${r.wave + 1} · ${peso(r.cash)}` : 'Day 1 · just started';
+};
 function closeSlots(restore) {
   const p = $('slotsPane'); if (p) p.remove();
   if (restore) $('title').classList.remove('slotsOut');
@@ -2153,30 +2334,53 @@ function showSlots() {
   $('title').classList.add('slotsOut');
   let pane = $('slotsPane');
   if (!pane) { pane = document.createElement('div'); pane.id = 'slotsPane'; document.body.appendChild(pane); }
-  const rows = save.slots.map((s, i) => `<div class="slotRow" style="--i:${i}"><button class="choice pxb ${i === save.slot && s ? 'cur' : ''}" data-slot="${i}"><span class="ic">${s ? '💾' : '➕'}</span><span><div class="nm">SLOT ${i + 1}${i === save.slot && s ? '<span class="tag">LAST</span>' : ''}</div><div class="ds">${slotInfo(s)}</div></span></button>${s ? `<button class="pxb red sq" data-del="${i}" title="Delete slot">🗑</button>` : ''}</div>`).join('');
-  pane.innerHTML = rows + '<button class="pxb slotBack" id="s-back">BACK</button>';
-  pane.querySelectorAll('[data-slot]').forEach(b => b.onclick = () => playSlot(+b.dataset.slot));
-  pane.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
-    const i = +b.dataset.del;
-    openModal(`<h2>Delete slot ${i + 1}?</h2><p>${slotInfo(save.slots[i])}<br>This store can't be brought back.</p>
-      <div class="row"><button class="pxb red" id="m-yes">Delete</button><button class="pxb gold" id="m-no">Cancel</button></div>`);
-    $('m-no').onclick = closeModal;
-    $('m-yes').onclick = () => {
-      const active = i === save.slot;
-      if (active) { save.run = null; save.tutStep = 0; save.tutDone = undefined; }
-      save.slots[i] = null; persist();
-      if (active) newStore();
-      closeModal(); showSlots();
-    };
-  });
+  const card = (s, i) => {
+    const r = s && s.run, last = s && i === save.slot;
+    const day = s ? (r ? r.wave + 1 : 1) : 0, cash = s ? (r ? r.cash : START_CASH) : 0;
+    return `<div class="slotCard ${s ? '' : 'empty'}" data-slot="${i}" role="button" tabindex="0" aria-label="Slot ${i + 1}" style="--i:${i}"><div class="slotIn">
+      <div class="slotPic"><canvas width="144" height="108"></canvas>${s ? '' : '<div class="slotNew">NEW<br>STORE</div>'}${last ? '<span class="slotTag">LAST</span>' : ''}</div>
+      <div class="slotName">SLOT ${i + 1}</div>
+      <div class="slotStats">${s ? `<span>Day ${day}</span><b>${peso(cash)}</b>` : '<span>Empty</span>'}</div>
+      <button class="pxb red slotDel" data-del="${i}" title="Delete slot ${i + 1}">🗑 DELETE</button></div></div>`;
+  };
+  pane.innerHTML = pxText(`<div class="slotRow">${save.slots.map(card).join('')}</div>
+    <div class="modeRow">
+      <button class="pxb modeBtn" id="s-sandbox" style="--i:5"><span class="mi">🛠️</span><span><b>SANDBOX</b><small>Unlimited money · everything unlocked</small></span></button>
+      <button class="pxb gold modeBtn" id="s-custom" style="--i:6"><span class="mi">⚔️</span><span><b>CUSTOM BATTLE</b><small>Pick a boss · one night · one try</small></span></button>
+    </div><button class="pxb slotBack" id="s-back">BACK</button>`);
+  // draw every card's store (the machine icons have to be loaded as textures first; after the first time this is instant)
+  prepPreview(icons).then(() => pane.querySelectorAll('.slotCard').forEach(c => {
+    const cv = c.querySelector('canvas'), s = save.slots[+c.dataset.slot];
+    if (cv && cv.isConnected) drawStore(cv, s && s.run ? s.run : emptyStore());
+  }));
+  pane.querySelectorAll('.slotCard').forEach(c => c.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === c) { e.preventDefault(); playSlot(+c.dataset.slot); } }));
+  pane.onclick = e => {
+    const del = e.target.closest('[data-del]');
+    if (del) { e.stopPropagation(); askDeleteSlot(+del.dataset.del); return; }
+    const c = e.target.closest('.slotCard'); if (c) { sfx.click(); playSlot(+c.dataset.slot); }
+  };
+  $('s-sandbox').onclick = () => { sfx.click(); closeSlots(false); newStore(false, true, false); startRun(); };
+  $('s-custom').onclick = () => { sfx.click(); showBossPick(); };
   $('s-back').onclick = () => closeSlots(true);
+}
+function askDeleteSlot(i) {
+  openModal(`<h2>Delete slot ${i + 1}?</h2><p>${slotPlain(save.slots[i])}<br>This store can't be brought back.</p>
+    <div class="row"><button class="pxb red" id="m-yes">Delete</button><button class="pxb gold" id="m-no">Cancel</button></div>`);
+  $('m-no').onclick = closeModal;
+  $('m-yes').onclick = () => {
+    const active = i === save.slot;
+    if (active) { save.run = null; save.tutStep = 0; save.tutDone = undefined; }
+    save.slots[i] = null; persist();
+    if (active) newStore();
+    closeModal(); showSlots();
+  };
 }
 addEventListener('keydown', e => { if (e.key === 'Escape' && $('slotsPane') && !$('modal').classList.contains('on')) closeSlots(true); });
 function playSlot(i) {
   closeModal(); closeSlots(false);
   const s = save.slots[i];
-  if (s) { save.slot = i; save.run = s.run; save.tutDone = s.tutDone; save.tutStep = s.tutStep; persist(); newStore(); }
-  else { save.slot = i; newStore(true); }   // an empty slot: a brand new store (and Sara's tutorial)
+  if (s) { save.slot = i; save.run = s.run; save.tutDone = s.tutDone; save.tutStep = s.tutStep; persist(); newStore(false, false, false); }
+  else { save.slot = i; newStore(true, false, false); }   // an empty slot: a brand new store (and Sara's tutorial)
   startRun();
 }
 $('t-start').onclick = showSlots;
