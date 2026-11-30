@@ -38,7 +38,12 @@ export const MOLO_TIME = 2.6;          // seconds a molotov fire patch lasts (lo
 export const FIRE_ITEM_DPS = 2.5;       // damage per second a burning shelf / machine takes
 export const FIRE_MAX = 5;             // never more than this many enemy fire patches at once
 export const MOTO_CRIT = 0.25, MOTO_CRIT_MAX = 6, MOTO_CRIT_R = 1.7;   // crit = the crash wrecks many items around the impact
-export const MOTO_TWO_HIT = new Set(['fence', 'steel', 'fridge', 'micro']);   // everything else dies in ONE hit
+export const MOTO_TWO_HIT = new Set(['fence', 'steel', 'fridge', 'micro']);   // tough items: they take MOTO_TOUGH_EXTRA more hits than everything else
+// A motor bandit's crash no longer wrecks an item in one go. A normal item takes 3 crashes; as the nights go by the bandits hit harder:
+// [from night, hits a normal item takes]. Tough items (fence, steel shelf, fridge, microwave) take one more. A crit crash counts as 2 hits.
+export const MOTO_HITS = [[0, 3], [30, 2], [60, 1]];
+export const MOTO_TOUGH_EXTRA = 1;
+export const motoHitsNeeded = (type, day) => { let n = 3; for (const [d, h] of MOTO_HITS) if (day >= d) n = h; return n + (MOTO_TWO_HIT.has(type || 'shelf') ? MOTO_TOUGH_EXTRA : 0); };
 export const MOTO_DMG = 55;            // the motor bandit slamming into a shelf / machine
 export const SMASH_DMG = 30;           // one bat swing
 export const DEFLECT_CHANCE = 0.4;     // chance the bat swats away a shot that is about to hit it
@@ -69,27 +74,40 @@ export const bossForDay = n => (n >= BOSS_START && (n - BOSS_START) % BOSS_EVERY
 // ---------- RAIDS: day 15, 25, 35, 45 ... (every 10th day, the days between the boss nights 20, 30, 40) open with a raid BEFORE the normal burglars come. They rotate: moto -> fire -> tornado -> incident, then it starts over ----------
 // (on a boss night the raid comes first and the boss follows in the last wave. Set RAID_ON_BOSS_DAYS = false to skip the raid on those nights)
 export const RAID_START = 15, RAID_EVERY = 10, RAID_ON_BOSS_DAYS = false;   // boss nights (20, 30, 40 ...) are boss only: a raid never shares a night with a boss
-export const RAID_ORDER = ['moto', 'fire', 'tornado', 'incident'];
+export const RAID_ORDER = ['moto', 'fire', 'tornado', 'incident', 'flood'];
 export const RAID_INFO = {
-  moto:     { title: 'MOTO RAID',        sub: '10 motor robbers ride in, one after another', icon: '🏍️' },
+  moto:     { title: 'MOTO RAID',        sub: '5 motor robbers ride in, one after another', icon: '🏍️' },
   fire:     { title: 'FIRE INCIDENT',    sub: 'A molotov robber sets the whole store ablaze, tile by tile', icon: '🔥' },
   tornado:  { title: 'ROBBER TORNADO',   sub: 'A twister of 20 robbers wrecks items, then scatters them across the room', icon: '🌪️' },
+  flood:    { title: 'FLOOD CONTROL',    sub: 'A flash flood rushes in from the street: the current sweeps every robber faster towards the till', icon: '🌊' },
   incident: { title: 'ROBBER INCIDENT',  sub: '10 bat robbers go on a rampage: stuns and blockers do not stop them', icon: '⚾' },
 };
 export const raidForDay = n => (n >= RAID_START && (n - RAID_START) % RAID_EVERY === 0 && (RAID_ON_BOSS_DAYS || !bossForDay(n))) ? RAID_ORDER[((n - RAID_START) / RAID_EVERY) % RAID_ORDER.length] : null;
-export const RAID_MOTOS = 10, RAID_MOTO_GAP = 0.9;          // moto raid: this many motor bandits, one every GAP seconds
+export const RAID_MOTOS = 5, RAID_MOTO_GAP = 0.9;          // moto raid: this many motor bandits, one every GAP seconds
 export const RAID_BATS = 10, RAID_BAT_GAP = 0.8;            // robber incident: this many rampaging bat robbers
 export const RAID_FIRE_STEP = 0.1, RAID_FIRE_TIME = 4.5, RAID_FIRE_MUL = 3;   // fire incident: seconds per ring of tiles the wave of fire moves, how long a tile burns, how hot it burns items
 export const RAID_TORNADO_ROBBERS = 20, RTORN_TIME = 28, RTORN_SPEED = 2.4, RTORN_DMG = 45, RTORN_HITS_MIN = 3, RTORN_HITS_MAX = 5;   // robber tornado
+// flood control raid: the water front rolls in from the street at FRONT_SPEED tiles/s; robbers standing in water walk (1 + BOOST) times as fast (the current pushes them along)
+export const RAID_FLOOD_ROBBERS = 24, RAID_FLOOD_GAP = 0.75, FLOOD_FRONT_SPEED = 2.4, FLOOD_BOOST = 0.85, FLOOD_LEVEL = 0.11, FLOOD_DRAIN = 5, FLOOD_LAG = 0.7;
+// how far the flood front has to travel to reach a point: distance in from the door wall, plus a lag the further you are from a doorway (the water comes in THROUGH the doors and fans out)
+export function floodDepth(game, x, y) {
+  const s0 = game.spawns && game.spawns[0]; if (!s0) return 0;
+  const depth = (x - s0.x) * -s0.ox + (y - s0.y) * -s0.oy;
+  if (depth < -0.5) return depth;   // the sidewalk is flooded all along the street
+  const horiz = s0.side === 'bottom', u = horiz ? x : y; let dm = 1e9;
+  for (const s of game.spawns) dm = Math.min(dm, Math.abs(u - (horiz ? s.x : s.y)));
+  return depth + FLOOD_LAG * dm;
+}
 export const RAMPAGE_SPEED = 1.5, RAMPAGE_DMG = 40, RAMPAGE_HIT = 0.5;   // rampaging bats: speed multiplier, damage per swing, seconds per swing
 export const RAID_HOLD_MAX = 80;   // safety: the night's normal burglars start after this many seconds even if the raid is not over
-const ROBBER_INTRO = { sneak: 1, runner: 3, jacket: 4, vest: 5, molotov: 6, bruiser: 7, moto: 8, bat: 9 };   // the day each robber type first shows up
+const ROBBER_INTRO = { sneak: 1, runner: 3, jacket: 4, vest: 5, molotov: 6, bruiser: 7, moto: 8, bat: 9, akyat: 10, snatcher: 11, tambay: 12 };   // the day each robber type first shows up
 // money is kept in dollars inside the game (saves and balance stay the same); everything the player sees is shown in pesos
 export const PESO = 64;
 export const pesoN = n => Math.round(n * PESO).toLocaleString('en-US');
 export const peso = n => '₱' + pesoN(n);
 export const SLAM_DMG = 100;          // Door Robber floor slam: one-shots shelves and machines in the 3x3
 // boss entrances: each boss does a show-off move before he comes through the door
+export const AK_H = 9, AK_DROP = 1.7;   // Akyat Bahay: rope drop height and how long the rappel takes
 export const ENT_BOMBS = 7, SMOKE_TIME = 10, SMOKE_ROWS = 3, DROP_TIME = 1.3, DROP_H = 18;   // Bomb Expert throws 7 bombs; smoke covers the 3 rows nearest the door; Door Robber himself falls from the sky for 1.3s
 export const GUNNER_DMG = 5, GUNNER_RANGE = 2.4;   // gunners shoot machines that are close to them
 export const TORNADO_CHANCE = 0.22;   // tornado attack is rare: only this share of roam drives ends in a spin
@@ -230,6 +248,10 @@ export const ENEMIES = {
   molotov:{ name: 'Molotov', hp: 40,  push: 10, speed: 1.3,  steal: 1, bounty: 9,  armor: 0, cost: 2, abil: { molo: 4, dash: 1 }, cd: 5 },
   moto:   { name: 'Motor Bandit', hp: 50, push: 0, speed: 4, steal: 0, bounty: 10, armor: 1, cost: 3, abil: {}, cd: 99 },
   bat:    { name: 'Bat',     hp: 110, push: 24, speed: 1.1,  steal: 2, bounty: 14, armor: 1, cost: 3, abil: { smash: 1 }, cd: 3.2 },
+  // Akyat Bahay: rappels into the store on a rope, then climbs over shelves and machines (walks on top of them) straight for the register. bk: 'akyat'
+  akyat:  { name: 'Akyat Bahay', hp: 65, push: 0, speed: 1.3, steal: 2, bounty: 14, armor: 1, cost: 3, abil: {}, cd: 99, bk: 'akyat' },
+  snatcher: { name: 'Snatcher', hp: 22, push: 6, speed: 2.9, steal: 1, bounty: 7, armor: 0, cost: 1, abil: { dash: 5 }, cd: 4 },
+  tambay: { name: 'Tambay',  hp: 90,  push: 20, speed: 0.9, steal: 1, bounty: 10, armor: 1, cost: 2, abil: { bomb: 3, dash: 1 }, cd: 6 },
   // ----- BOSSES (boss: true). bk = a custom behaviour handled in bossAct() -----
   bombexpert: { name: 'Bombaman', hp: 320, push: 70, speed: 0.95, steal: 5, bounty: 80, armor: 2, cost: 0, abil: { bomb: 3, dash: 2 }, cd: 3.5, dashMul: 1.6, boss: true },
   gunslinger: { name: 'Holdaper', hp: 520, push: 50, speed: 1.0, steal: 5, bounty: 90, armor: 2, cost: 0, abil: {}, cd: 99, boss: true, bk: 'gunslinger' },
@@ -424,7 +446,7 @@ export class Game {
     this.towers = []; this.traps = []; this.enemies = []; this.projectiles = []; this.customers = []; this.walkers = [];
     this.fires = []; this.bombs = []; this.smokes = []; this.ice = []; this.zones = []; this.swirls = []; this.skills = []; this.fruits = []; this.donuts = []; this.flyDoors = []; this.rolls = []; this.spikes = []; this.eggs = []; this.noodleCups = []; this.tornados = [];   // sauce puddles, enemy bombs waiting to blow, scattered ice cubes, ATM receipt whirlwinds
     this.shelves = []; this.obstacles = [];
-    this.spawnQueue = []; this.waveTime = 0; this.waveTotal = 0; this.subWave = 1; this.subWaves = 1; this.gapT = 0; this.raid = null; this.robTornados = [];
+    this.spawnQueue = []; this.waveTime = 0; this.waveTotal = 0; this.subWave = 1; this.subWaves = 1; this.gapT = 0; this.raid = null; this.flood = null; this.robTornados = [];
     this.dayQueue = []; this.dayTime = 0; this.walkT = 0.5; this.dayWalk = 0;
     this.choices = [];
     this.pathVersion = 0;
@@ -559,7 +581,7 @@ export class Game {
     for (const sh of this.shelves) for (const [cx, cy] of this.cellsOf(sh)) this.blocked[idx(cx, cy)] = 3;
     for (const t of this.towers) this.blocked[idx(t.x, t.y)] = 2;
     this.enemies = []; this.projectiles = []; this.fires = []; this.bombs = []; this.smokes = []; this.ice = []; this.zones = []; this.swirls = []; this.skills = []; this.fruits = []; this.donuts = []; this.flyDoors = []; this.rolls = []; this.spikes = []; this.eggs = []; this.noodleCups = []; this.tornados = []; this.customers = []; this.walkers = [];
-    this.spawnQueue = []; this.gapT = 0; this.subWave = 1; this.subWaves = 1; this.dayQueue = []; this.waveTime = 0; this.dayTime = 0; this.waveTotal = 0; this.nightIn = 0; this.raid = null; this.robTornados = [];
+    this.spawnQueue = []; this.gapT = 0; this.subWave = 1; this.subWaves = 1; this.dayQueue = []; this.waveTime = 0; this.dayTime = 0; this.waveTotal = 0; this.nightIn = 0; this.raid = null; this.flood = null; this.robTornados = [];
     this.nextId = Math.max(this.nextId, s.nextId || 0);
     this.phase = 'prep'; this.daySnap = null;
     for (const t of this.towers) { t.broken = null; t.fuse = null; t.wear = 0; t.hp = t.maxhp; t.warned = false; }
@@ -1029,7 +1051,7 @@ export class Game {
       default: return { icon: '🌙', text: hm(5.5) };
     }
   }
-  get isNight() { return this.phase === 'wave' || this.phase === 'restock' || this.phase === 'lost'; }
+  get isNight() { return this.phase === 'wave' || this.phase === 'restock' || this.phase === 'lost' || this.phase === 'won'; }
 
   // ---------- Morning: customers ----------
   makeDay(n) {
@@ -1043,13 +1065,14 @@ export class Game {
   // you can't open an empty store: customers need something to buy (a stocked shelf or a working machine)
   canOpen() {
     if (this.phase !== 'prep') return { ok: false, reason: 'The store is already open' };
-    if (this.sandbox) return { ok: true };   // dev sandbox: open even an empty store
+    if (this.sandbox || this.custom) return { ok: true };   // dev sandbox / custom battle: open even an empty store
     if (this.shelves.some(s => s.units > 0 && this.isStation(s)) || this.towers.some(t => t.kind === 'tower' && !t.broken)) return { ok: true };
     return { ok: false, reason: this.shelves.length ? 'Restock a shelf before opening' : 'Build a shelf or a machine before opening' };
   }
   startDay() {
     if (!this.canOpen().ok) return false;
     this.daySnap = this.snapshot();
+    if (this.custom) { this.customers = []; this.dayQueue = []; this.walkers = []; this.phase = 'evening'; return this.startWave(); }   // custom battle: it is night the moment you open, no customers
     this.phase = 'morning'; this.dayTime = 0; this.daySales = 0; this.dayServed = 0; this.dayWalk = 0;
     this.dayQueue = this.makeDay(this.wave + 1);
     this.emit('dayStart', { n: this.wave + 1, count: this.dayQueue.length });
@@ -1226,11 +1249,18 @@ export class Game {
     if (this.phase !== 'evening') return false;
     this.phase = 'wave'; this.waveTime = 0;
     const n = this.wave + 1;
+    if (this.custom) {   // custom battle: one night, only the boss you picked (plus whatever he summons)
+      const sp = this.activeSpawns;
+      this.subWaves = 1; this.subWave = 1; this.gapT = 0; this.nightKills = 0; this.raid = null; this.flood = null;
+      this.spawnQueue = [{ type: this.custom, t: 0.5, spawn: sp[Math.floor(this.rng() * sp.length)] }]; this.waveTotal = 1;
+      this.emit('waveStart', { n, count: 1, sub: 1, subs: 1 });
+      return true;
+    }
     this.subWaves = this.nightWaves(n); this.subWave = 1; this.gapT = 0;
     this.spawnQueue = this.makeWave(n, this.subScale(1), this.subWaves === 1);
     this.waveTotal = this.spawnQueue.length; this.nightKills = 0;
     this.emit('waveStart', { n, count: this.spawnQueue.length, sub: 1, subs: this.subWaves });
-    this.raid = null; const rk = raidForDay(n); if (rk) this.startRaid(rk);   // every 5th night from day 15 opens with a raid
+    this.raid = null; this.flood = null; const rk = raidForDay(n); if (rk) this.startRaid(rk);   // every 5th night from day 15 opens with a raid
     return true;
   }
   // with several waves in a night each one is smaller than a full night; the last one is the biggest (and brings the boss)
@@ -1242,6 +1272,8 @@ export class Game {
 
   // at = optional exact start (motor riders jumping off the bike): { x, y, tx, ty, hop }
   spawnEnemy(type, s, at) {
+    const roped = type === 'akyat' && !at;   // Akyat Bahay: no walking in from the sidewalk, he rappels down a rope onto a spot inside the store
+    if (roped) { const c = this.akyatDrop(); at = { x: c[0], y: c[1], tx: c[0], ty: c[1] }; }
     const def = ENEMIES[type], n = this.wave + 1, out = (type === 'moto' || type === 'motoduo') ? 5.5 : 0.9;
     const tier = this.tierOf(n);
     const st0 = at ? null : (out > 2 ? { x: s.x + s.ox * out, y: s.y + s.oy * out } : this.sidewalkPoint(s, 2.2));   // burglars come along the sidewalk (bikes ride in from the street)
@@ -1259,6 +1291,10 @@ export class Game {
     if (e.bk === 'gunslinger') { e.sumCd = 2.5; e.gunFor = null; e.gunT = 0; }
     if (e.bk === 'gunner') e.gunCd = 0.4 + this.rng() * 0.6;
     if (e.bk === 'motoduo') { e.ms = 'enter'; e.mt = 0; e.mh = Math.atan2(-s.ox, -s.oy); e.angle = e.mh; e.life = 0; e.door = s; e.cycle = 0; e.hitSlow = 0; e.sumCd = 0; e.wp = null; e.wpT = 0; e.pk = null; e.tornDone = false; e.parked = false; e.spin = false; }
+    if (type === 'akyat') {
+      e.ak = { st: roped ? 'rope' : 'walk', t: 0 }; e.lift = 0;
+      if (roped) { e.fall = AK_H; e.apr = null; this.emit('akyatDrop', { x: e.x, y: e.y, enemy: e }); }
+    }
     if (e.boss && !at) this.emit('bossSpawn', { enemy: e, info: BOSS_INFO[type] });
     if (type === 'moto') { e.moto = 'ride'; e.mdx = -s.ox; e.mdy = -s.oy; e.angle = Math.atan2(e.mdx, e.mdy); e.door = s; e.crossed = false; }
     if (at && at.hop) { e.hop = { t: 0.5, max: 0.5, sx: at.x, sy: at.y }; e.angle = Math.atan2(at.tx - at.x, at.ty - at.y); e.air = 0; }
@@ -2449,12 +2485,14 @@ export class Game {
       e.x = nx; e.y = ny;
     }
   }
-  // one motor-bandit hit on whatever stands in cell (cx,cy). Most things die in one hit; fence, steel shelf, fridge and microwave take two (a crit kills them outright).
+  // one motor-bandit hit on whatever stands in cell (cx,cy). It takes motoHitsNeeded() hits to wreck an item (3 early on, fewer later, tough items +1); a crit counts as 2.
+  // The damage comes off the item's HP, so a statue repairing it also "heals" the cracks.
   motoHitItem(cx, cy, crit) {
     const t0 = this.towerAt(cx, cy), tw = t0 && t0.kind === 'tower' ? t0 : null, sh = tw ? null : this.shelfAt(cx, cy), it = tw || sh;
     if (!it) return false;
-    if (MOTO_TWO_HIT.has(it.type || 'shelf') && !crit && !(it.motoHit >= 1)) {
-      it.motoHit = 1; it.hp = Math.min(it.hp, it.maxhp / 2); it.hit = 0.3;   // cracked: the next hit finishes it
+    const need = motoHitsNeeded(it.type || 'shelf', this.wave + 1), dmg = it.maxhp / need * (crit ? 2 : 1);
+    if (it.hp - dmg > it.maxhp * 0.01) {   // cracked, still standing
+      it.hp -= dmg; it.hit = 0.3;
       if (tw) this.emit('towerHit', { tower: tw });
       return false;
     }
@@ -3097,7 +3135,7 @@ export class Game {
     this.projectiles = this.projectiles.filter(p => !p.done);
     this.stepDonuts(dt); this.stepFlyDoors(dt); this.stepRolls(dt); this.stepSpikes(dt); this.stepEggs(dt); this.stepNoodleCups(dt); this.stepBoxes(dt);
     // sauce puddles keep burglars burning; bombs on the floor count down
-    this.stepFoeFires(dt); this.stepTornados(dt); this.stepRobTornados(dt);
+    this.stepFoeFires(dt); this.stepTornados(dt); this.stepRobTornados(dt); this.stepFlood(dt);
     for (const f of this.fires) {
       f.t -= dt;
       if (f.foe) continue;   // molotov fire hurts the store, not the burglars
@@ -3156,7 +3194,9 @@ export class Game {
     if (this.phase === 'wave' && !this.spawnQueue.length && !this.enemies.length && this.gapT <= 0 && this.subWave < this.subWaves) {
       this.gapT = SUB_GAP; this.emit('subClear', { sub: this.subWave, subs: this.subWaves, gap: SUB_GAP });
     }
-    if (this.phase === 'wave' && !this.spawnQueue.length && !this.enemies.length && this.gapT <= 0 && !this.raid && !this.robTornados.length) {
+    if (this.flood && this.flood.phase === 'stay' && this.phase === 'wave' && !this.spawnQueue.length && !this.enemies.length && this.gapT <= 0 && !this.raid && !this.robTornados.length && this.subWave >= this.subWaves) this.flood.phase = 'drain';   // the night is done: now the water drains away
+    if (this.phase === 'wave' && !this.spawnQueue.length && !this.enemies.length && this.gapT <= 0 && !this.raid && !this.robTornados.length && !this.flood) {
+      if (this.custom) { this.phase = 'won'; this.emit('customWin', { boss: this.custom }); return; }   // custom battle: one night, one try: the fight is over
       if (this.sandbox) { this.phase = 'prep'; this.emit('newDay', { n: this.wave + 1 }); return; }   // dev sandbox: the night just ends, the day counter stays put
       this.wave++;
       const bonus = Math.round((20 + this.wave * 4) * 1.05) * (this.perma.includes('p_nightshift') ? 2 : 1);
@@ -3168,8 +3208,57 @@ export class Game {
     }
   }
 
+  // ---------- Akyat Bahay ----------
+  // a free spot inside the store (not next to the register) for the rope to drop him on; if everything is built over, any tile will do (he climbs)
+  akyatDrop() {
+    const free = [], any = [];
+    for (let x = 1; x < COLS - 1; x++) for (let y = 1; y < ROWS - 1; y++) {
+      if (this.reserved(x, y) || this.isTill(x, y) || this.blocked[idx(x, y)] === 1) continue;
+      (this.blocked[idx(x, y)] === 0 ? free : any).push([x, y]);
+    }
+    let pool = free.length ? free : any;
+    const far = pool.filter(([x, y]) => this.tills.every(t => Math.hypot(t.x - x, t.y - y) >= 3)); if (far.length) pool = far;
+    return pool.length ? pool[Math.floor(this.rng() * pool.length)] : [Math.floor(COLS / 2), Math.floor(ROWS / 2)];
+  }
+  // next tile on the way to the register. Shelves and machines do NOT block him (only hard walls do): he walks right over them
+  akNext(cx, cy) {
+    const B = this.blocked, D = new Int16Array(COLS * ROWS).fill(-1), q = [];
+    for (const t of this.tills) { D[idx(t.x, t.y)] = 0; q.push([t.x, t.y]); }
+    for (let h = 0; h < q.length; h++) {
+      const [x, y] = q[h], d = D[idx(x, y)];
+      for (const [ox, oy] of NB) { const nx = x + ox, ny = y + oy; if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue; const j = idx(nx, ny); if (D[j] >= 0 || B[j] === 1) continue; D[j] = d + 1; q.push([nx, ny]); }
+    }
+    let best = null, bd = D[idx(cx, cy)] >= 0 ? D[idx(cx, cy)] : 1e9;
+    for (const [ox, oy] of NB) { const nx = cx + ox, ny = cy + oy; if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue; const d = D[idx(nx, ny)]; if (d >= 0 && d < bd) { bd = d; best = [nx, ny]; } }
+    return best;
+  }
+  akyatStep(e, dt) {
+    const A = e.ak || (e.ak = { st: 'walk', t: 0 });
+    if (A.st === 'rope') {   // sliding down the rope: nobody can shoot him until his boots touch the floor (towers skip anything with fall > 0)
+      A.t += dt; const k = Math.min(1, A.t / AK_DROP);
+      e.fall = AK_H * (1 - k) * (1 - k);
+      if (k >= 1) { e.fall = 0; A.st = 'walk'; e.tx = e.x; e.ty = e.y; this.emit('akyatLand', { x: e.x, y: e.y, enemy: e }); }
+      return;
+    }
+    const B = this.blocked, here = idx(Math.max(0, Math.min(COLS - 1, Math.round(e.x))), Math.max(0, Math.min(ROWS - 1, Math.round(e.y))));
+    const hh = B[here] === 3 ? 1.1 : B[here] === 2 ? 0.8 : 0;   // standing on a shelf / a machine: lifted onto its top
+    e.lift = (e.lift || 0) + (hh - (e.lift || 0)) * Math.min(1, dt * 9);
+    e.flee = 0;   // nothing scares him off
+    let move = e.speed * (e.slow > 0 ? 1 - e.slowF : 1) * dt, guard = 0;
+    while (move > 0 && guard++ < 4) {
+      const dx = e.tx - e.x, dy = e.ty - e.y, d = Math.hypot(dx, dy);
+      if (d > move) { e.x += dx / d * move; e.y += dy / d * move; e.angle = Math.atan2(dx, dy); return; }
+      e.x = e.tx; e.y = e.ty; move -= d;
+      if (this.isTill(e.tx, e.ty)) { e.dead = true; this.lives -= e.steal; this.emit('leak', { enemy: e }); return; }   // reached the register
+      const nx = this.akNext(e.tx, e.ty);
+      if (!nx) return;
+      e.tx = nx[0]; e.ty = nx[1];
+    }
+  }
+
   moveEnemy(e, dt) {
     // status
+    e.flooded = this.flood ? this.inFlood(e) : false;   // standing in the flood water: pushed along by the current
     if (e.flash > 0) e.flash -= dt;
     if (e.burn > 0) { e.burn -= dt; e.hp -= e.burnDps * dt; if (e.hp <= 0) { this.kill(e); return; } }
     if (e.soak > 0) { e.soak -= dt; e.hp -= e.soakDps * dt; if (e.hp <= 0) { this.kill(e); return; } }   // cola keeps soaking
@@ -3189,10 +3278,11 @@ export class Game {
     if (e.ent) { this.entranceStep(e, dt); return; }   // boss entrance move: nothing else happens until it is over
     if (e.moto) { this.motoStep(e, dt); return; }
     if (e.rampage) { this.rampageStep(e, dt); return; }   // robber incident: nothing stops him (stun, slow, blocked tiles)
+    if (e.bk === 'akyat' && e.ak && e.ak.st === 'rope') { this.akyatStep(e, dt); return; }   // still sliding down the rope
     if (e.stun > 0) { e.stun -= dt; return; }
     // traps
     for (const tr of this.traps) {
-      if (e.bk !== 'motoduo' && tr.uses > 0 && !e.slipped.has(tr.id) && Math.hypot(e.x - tr.x, e.y - tr.y) < 0.5) {
+      if (e.bk !== 'motoduo' && tr.uses > 0 && !(e.lift > 0.3) && !e.slipped.has(tr.id) && Math.hypot(e.x - tr.x, e.y - tr.y) < 0.5) {
         e.slipped.add(tr.id); tr.uses--; e.stun = 0.8 + this.mods.mopStun;
         e.dash = null; e.wind = 0; e.pending = null;
         this.emit('slip', { enemy: e, trap: tr });
@@ -3201,12 +3291,13 @@ export class Game {
         return;
       }
     }
+    if (e.bk === 'akyat') { this.akyatStep(e, dt); return; }
     if (e.bk && this.bossAct(e, dt)) return;
     if (e.wind > 0) { e.wind -= dt * rg; if (e.wind <= 0) this.doTrick(e); return; }   // winding up a bomb throw / dash
     if (e.dash) { this.dashStep(e, dt); return; }
     const wasPush = e.pushing; e.pushing = null; if (!wasPush) e.gunFor = null;
     const fleeing = e.flee > 0;
-    let move = e.speed * (e.slow > 0 ? 1 - e.slowF : 1) * (fleeing ? 1.45 : 1) * dt;
+    let move = e.speed * (e.slow > 0 ? 1 - e.slowF : 1) * (fleeing ? 1.45 : 1) * (e.flooded && !fleeing ? 1 + FLOOD_BOOST : 1) * dt;
     if (e.apr && e.apr.length) {   // still on the sidewalk: walk to the spot in front of the door, then straight in
       const a = e.apr[0], ax = a.x - e.x, ay = a.y - e.y, ad = Math.hypot(ax, ay);
       if (ad > move) { e.x += ax / ad * move; e.y += ay / ad * move; e.angle = Math.atan2(ax, ay); return; }
@@ -3302,15 +3393,22 @@ export class Game {
   //   fire      a molotov robber throws at the door, then a wave of fire sweeps over the whole store tile by tile
   //   tornado   a tornado of 20 robbers wanders around; after it hits 3-5 items it bursts and scatters the robbers
   //   incident  10 bat robbers each pick a direction and smash whatever is in the way until they die
+  //   flood     a flash flood rolls in from the street; 24 robbers wade in and the current pushes them (1 + FLOOD_BOOST)x as fast, until they are all down
   startRaid(kind) {
     const sp = this.activeSpawns, door = () => sp[Math.floor(this.rng() * sp.length)];
     const R = this.raid = { kind, t: 0, age: 0, queue: [], fire: null, starter: null };
     if (kind === 'moto') for (let i = 0; i < RAID_MOTOS; i++) R.queue.push({ type: 'moto', t: 1 + i * RAID_MOTO_GAP, spawn: door() });
     else if (kind === 'incident') for (let i = 0; i < RAID_BATS; i++) R.queue.push({ type: 'bat', t: 1 + i * RAID_BAT_GAP, spawn: door(), rampage: true });
     else if (kind === 'fire') R.queue.push({ type: 'molotov', t: 1, spawn: door(), starter: true });
+    else if (kind === 'flood') {
+      for (let i = 0; i < RAID_FLOOD_ROBBERS; i++) R.queue.push({ type: this.floodRobber(), t: 2.5 + i * RAID_FLOOD_GAP, spawn: door() });
+      const horiz = this.doorSide === 'bottom', lenAx = horiz ? ROWS : COLS, wid = horiz ? COLS : ROWS;
+      this.flood = { phase: 'flow', t: 0, front: -4.2, end: lenAx + 0.8 + FLOOD_LAG * (wid / 2 + 1), level: 1, moving: true, entered: false };
+    }
     else R.queue.push({ tornado: true, t: 1.2, spawn: door() });
-    this.waveTotal += kind === 'moto' ? RAID_MOTOS : kind === 'incident' ? RAID_BATS : kind === 'tornado' ? RAID_TORNADO_ROBBERS : 1;
+    this.waveTotal += kind === 'moto' ? RAID_MOTOS : kind === 'flood' ? RAID_FLOOD_ROBBERS : kind === 'incident' ? RAID_BATS : kind === 'tornado' ? RAID_TORNADO_ROBBERS : 1;
     this.emit('raidStart', { kind, info: RAID_INFO[kind] });
+    if (kind === 'flood') this.emit('floodStart', {});
   }
   stepRaid(dt) {
     const R = this.raid; R.t += dt; R.age += dt;
@@ -3330,8 +3428,29 @@ export class Game {
     const done = R.kind === 'moto' ? spawned && !left
       : R.kind === 'fire' ? !!(R.fire && R.fire.done)
       : R.kind === 'tornado' ? spawned && !this.robTornados.length && !left
+      : R.kind === 'flood' ? spawned && !left
       : spawned;   // incident: the raid is "over" once all the bats are in; the night's burglars then join them
-    if (done || R.age > RAID_HOLD_MAX) { this.raid = null; this.emit('raidEnd', { kind: R.kind }); }
+    if (done || R.age > RAID_HOLD_MAX) { this.raid = null; if (this.flood && this.flood.phase === 'flow') this.flood.phase = 'stay'; this.emit('raidEnd', { kind: R.kind }); }   // flood: the current stops with the raid, but the water STAYS until the night is done (then it drains, see step)
+  }
+  // ----- flood control: a flash flood from the street. Robbers standing in the water are pushed along by the current (see moveEnemy) -----
+  floodRobber() {
+    const day = this.wave + 1;
+    for (let i = 0; i < 12; i++) { const t = this.pickRobber(day); if (t !== 'moto' && t !== 'akyat') return t; }
+    return 'sneak';
+  }
+  inFlood(e) {
+    const F = this.flood;
+    if (!F || F.phase !== 'flow' || e.dead || e.moto || e.rampage || e.hop || e.ent || e.air > 0 || e.fall > 0 || e.lift > 0) return false;
+    return floodDepth(this, e.x, e.y) <= F.front;
+  }
+  stepFlood(dt) {
+    const F = this.flood; if (!F) return;
+    F.t += dt;
+    if (F.phase === 'drain') { F.moving = false; F.level -= dt / FLOOD_DRAIN; if (F.level <= 0) { this.flood = null; this.emit('floodEnd', {}); } return; }
+    if (F.front < F.end) {
+      F.front += FLOOD_FRONT_SPEED * dt; F.moving = true;
+      if (!F.entered && F.front >= -0.6) { F.entered = true; const s = this.spawns[0]; this.emit('floodSurge', { x: s.x, y: s.y }); }
+    } else F.moving = false;
   }
   // ----- fire incident -----
   startRaidFire(e) { const d = e.raidDoor; if (!d) return; this.throwMolotov(e, d.x, d.y); this.beginFireWave(d); }
@@ -3565,7 +3684,7 @@ export class Game {
     for (const sh of this.shelves) for (const [cx, cy] of this.cellsOf(sh)) this.blocked[idx(cx, cy)] = 3;
     for (const t of this.towers) this.blocked[idx(t.x, t.y)] = 2;
     this.enemies = []; this.projectiles = []; this.fires = []; this.bombs = []; this.smokes = []; this.ice = []; this.zones = []; this.swirls = []; this.skills = []; this.fruits = []; this.donuts = []; this.flyDoors = []; this.rolls = []; this.spikes = []; this.eggs = []; this.noodleCups = []; this.tornados = []; this.customers = []; this.walkers = [];
-    this.spawnQueue = []; this.gapT = 0; this.subWave = 1; this.subWaves = 1; this.dayQueue = []; this.waveTime = 0; this.dayTime = 0; this.waveTotal = 0; this.nightIn = 0; this.raid = null; this.robTornados = [];
+    this.spawnQueue = []; this.gapT = 0; this.subWave = 1; this.subWaves = 1; this.dayQueue = []; this.waveTime = 0; this.dayTime = 0; this.waveTotal = 0; this.nightIn = 0; this.raid = null; this.flood = null; this.robTornados = [];
     this.phase = s.phase; this.daySnap = null;
     this.choices = (s.choices || []).map(k => { const [id, r] = String(k).split(':'); const p = PERMA.find(u => u.id === id); if (p) return p; const d = UPGRADES.find(u => u.id === id); return d ? makeCard(d, RARITY_MUL[r] ? r : 'uncommon') : null; }).filter(Boolean);
     this.refreshPaths();
@@ -3579,7 +3698,7 @@ export class Game {
     if (this.daySnap) this.restore(this.daySnap, { retry: true });
     else {
       this.enemies = []; this.projectiles = []; this.fires = []; this.bombs = []; this.smokes = []; this.ice = []; this.zones = []; this.swirls = []; this.skills = []; this.fruits = []; this.donuts = []; this.flyDoors = []; this.rolls = []; this.spikes = []; this.eggs = []; this.noodleCups = []; this.tornados = []; this.customers = []; this.walkers = [];
-      this.spawnQueue = []; this.gapT = 0; this.subWave = 1; this.subWaves = 1; this.dayQueue = []; this.waveTime = 0; this.dayTime = 0; this.phase = 'prep'; this.raid = null; this.robTornados = [];
+      this.spawnQueue = []; this.gapT = 0; this.subWave = 1; this.subWaves = 1; this.dayQueue = []; this.waveTime = 0; this.dayTime = 0; this.phase = 'prep'; this.raid = null; this.flood = null; this.robTornados = [];
     }
     this.lives = this.maxLives;
     for (const t of this.towers) { t.broken = null; t.wear = 0; t.hp = t.maxhp; t.warned = false; t.cd = 0.5; }
