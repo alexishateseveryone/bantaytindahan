@@ -4,6 +4,7 @@ import { COLS, ROWS, ITEMS, MAX_STOCK, BOMB_RADIUS, GUM_COLORS, TOWER_FUSE } fro
 const FUSE_DANGER = 2;   // seconds left on a broken machine's fuse when it starts burning (smoke + fire outline)
 const COLA_PAL = [0x3b1f14, 0x6b3a22, 0xffffff, 0xc98a5a, 0xffffff, 0x8a4b2a];
 const FRUIT_COL = [0xe0463e, 0xff9f1c, 0x8bd450, 0xffd23f, 0x7b3fa0];
+import { FloodFx } from './flood.js';   // Flood Control raid: water simulation + splashes
 import { makeCoffee } from './model/items/coffee.js';
 import { makeNoodle, makeCupNoodle } from './model/items/noodle.js';
 import { makeEggtray, makeEgg } from './model/items/eggtray.js';
@@ -67,6 +68,9 @@ export class View {
     const sc = sun.shadow.camera; sc.left = -9; sc.right = 9; sc.top = 10; sc.bottom = -10; sc.near = 1; sc.far = 40;
     sun.shadow.bias = -0.0015; sun.shadow.normalBias = 0.03;
     this.scene.add(sun);
+    // night: a warm spotlight hangs over the store and sways a little (intensity / aim are driven in render())
+    const spot = this.spot = new THREE.SpotLight(0xffe0a8, 0, 0, 0.6, 0.55, 0); spot.castShadow = false;
+    spot.position.set(0, 16, 0); this.scene.add(spot, spot.target);
 
     this.camera = new THREE.OrthographicCamera(-5, 5, 5, -5, 0.1, 100);
     this.camDir = CAMDIR.clone();
@@ -121,6 +125,7 @@ export class View {
     this.dyn = new THREE.Group(); this.scene.add(this.dyn);
     this.meshes = new Map();   // entity id -> {group,...}
     this.fx = []; this.shake = 0;
+    this.floodFx = new FloodFx(this);
     this.pops = new Map();            // entity id -> pop-in animation time
     this.wind = []; this.windAcc = 0; // daytime wind streaks
     this.hoverId = null; this.outline = [];
@@ -219,7 +224,7 @@ export class View {
   clampView() { const L = this.panLimits(); this.panT.x = Math.max(-L.x, Math.min(L.x, this.panT.x)); this.panT.y = Math.max(-L.y, Math.min(L.y, this.panT.y)); }
   applyView(snap = false) {
     if (!this.base) return;
-    if (!this.panT) { this.panT = { x: 0, y: 0 }; this.pan = { x: 0, y: 0 }; this.zoomT = 1; this.zoom = 1; this.ZMIN = 0.8; this.ZMAX = 2.4; }
+    if (!this.panT) { this.panT = { x: 0, y: 0 }; this.pan = { x: 0, y: 0 }; this.zoomT = 1; this.zoom = 1; this.ZMIN = 0.9; this.ZMAX = 1.5; /* narrow zoom range keeps pixel size + outline thickness stable */ }
     if (snap) { this.zoom = this.zoomT; this.pan.x = this.panT.x; this.pan.y = this.panT.y; }
     const c = this.camera, b = this.bview || this.base, hw = b.halfW / this.zoom, hh = b.halfH / this.zoom;
     c.left = b.cx - hw + this.pan.x; c.right = b.cx + hw + this.pan.x; c.top = b.cy + hh + this.pan.y; c.bottom = b.cy - hh + this.pan.y;
@@ -240,6 +245,29 @@ export class View {
 
   // px of the screen (from the right edge) that the build receipt covers; the camera re-frames the store around it
   setReserve(px) { px = Math.round(px || 0); if (Math.abs(px - (this.reserveRight || 0)) < 2) return; this.reserveRight = px; this._easeBase = true; this.resize(); }
+
+  // ---------- cinematic camera (title screen) ----------
+  // The camera is described by an azimuth, an elevation, a zoom and a point on the floor it looks at. A director (titlecam.js) only sets the
+  // TARGET values (cine.tgt); every frame the camera eases towards them, so every move is smooth. az = 45 degrees is the normal game angle.
+  startCine() {
+    const h = this.cineHome(), a = { az: AZ, el: ELEV, zoom: 1, x: h.x, z: h.z };
+    this.cine = { cur: { ...a }, tgt: { ...a }, rate: 1.2 };
+  }
+  stopCine() { if (!this.cine) return; this.cine = null; this.camera.zoom = 1; this.resize(); }
+  cineHome() { return { x: (this.ext.right - this.ext.left) / 2, z: (this.ext.bottom - this.ext.top) / 2 }; }   // the middle of the whole shop (counter strip + sidewalk included)
+  gridToWorld(x, y) { return { x: wx(x), z: wz(y) }; }
+  cineStep(dt, sh) {
+    const c = this.cine, a = c.cur, b = c.tgt;
+    const k = 1 - Math.exp(-dt * c.rate), kp = 1 - Math.exp(-dt * c.rate * 1.5);
+    a.az += (b.az - a.az) * k; a.el += (b.el - a.el) * k; a.zoom += (b.zoom - a.zoom) * k; a.x += (b.x - a.x) * kp; a.z += (b.z - a.z) * kp;
+    const el = Math.max(0.3, Math.min(1.46, a.el)), ce = Math.cos(el), se = Math.sin(el), D = 40, cam = this.camera;
+    cam.position.set(a.x + Math.sin(a.az) * ce * D + (Math.random() - 0.5) * sh, 0.2 + se * D + (Math.random() - 0.5) * sh, a.z + Math.cos(a.az) * ce * D);
+    cam.lookAt(a.x, 0.2, a.z);
+    // zoom 1 frames the whole store; looking down more steeply needs more height, so the frame never cuts the room off
+    const N = Math.max(COLS, ROWS) + 2.4, aspect = Math.max(0.5, this.w / Math.max(1, this.h));
+    const hh = Math.max(N * 0.62 / aspect, N * 0.52 * se + 1.2) / Math.max(0.3, a.zoom), hw = hh * aspect;
+    cam.left = -hw; cam.right = hw; cam.top = hh; cam.bottom = -hh; cam.updateProjectionMatrix();
+  }
 
   // ---------- store set dressing (rebuilt per game; the shapes live in js/model/) ----------
   setGame(game) {
@@ -266,6 +294,7 @@ export class View {
     this.stat = group; this.clerk = clerk; this.scene.add(group);
     this.blackenEdges(group);
     this.pathVersion = -1;
+    this.floodFx.reset(game, OX, OZ);   // water grid for this room size
     this.dyn.position.set(0, 0, 0);
     this.reno = null;
     if (reno && hadShell && oldC && oldR) this.startReno(reno, oldC, oldR);
@@ -455,14 +484,10 @@ export class View {
     cp(this.box, 0x2d2d3a, 0.22, 0.04, 0.32, ox - 0.32, 0.99, az - 0.95, false);       // card reader
     cp(this.box, 0xffffff, 0.1, 0.12, 0.05, ox + 0.12, 1.36, az + 0.46, false);       // receipt coming out
     for (let i = 0; i < 4; i++) cp(this.box, [0xff5a5f, 0xffcf4a, 0x5fe3a1, 0x6fa8ff][i], 0.22, 0.14, 0.28, ox, 1.06, az - 1.8 + i * 0.4, true);   // candy rack
-    const clerk = new THREE.Group(); clerk.position.set(ox + 0.05, 0.9, az + 1.6); clerk.rotation.y = -Math.PI / 2; cg.add(clerk);
-    this.part(clerk, this.box, 0x3a7bd5, 0.34, 0.4, 0.22, 0, 0.35, 0, true);
-    this.part(clerk, this.box, 0xf1c9a0, 0.24, 0.22, 0.22, 0, 0.68, 0, true);
-    this.part(clerk, this.box, 0xd9534f, 0.28, 0.07, 0.26, 0, 0.82, 0.01, false);
     // ----- money stack: bricks of cash piled on the counter next to the register, growing with the player's cash -----
     this.money = new THREE.Group(); cg.add(this.money); this.moneyN = -1; this.moneyPop = 0; this.moneyOx = ox;
     this.moneySlots = [az + 0.72, az + 1.05, az - 2.25, az - 2.62, az + 2.15].filter(z => Math.abs(z) < len / 2 - 0.25);
-    return { group: S, clerk };
+    return { group: S, clerk: null };
   }
 
   // ---------- the world around the store: every piece is a real 3D mesh (merged per colour, casting and receiving shadows): grass, paving slabs, highway + traffic,
@@ -742,7 +767,7 @@ export class View {
   // ---------- dark blue pixel outline around burglars and customers: an inverted hull behind every solid body part. The scene is drawn on the
   // low-res pixel grid, so a hull ~1 pixel thick shows up as a crisp, chunky pixel outline. It follows every animation (it is a child of the part). ----------
   outlineBody(grp) {
-    const T = 0.055;   // outline thickness in world units (about one render pixel)
+    const T = 0.085;   // outline thickness in world units (a bit over one render pixel, so it stays chunky and readable)
     const mat = this.olBlue || (this.olBlue = new THREE.MeshBasicMaterial({ color: 0x101c5a, side: THREE.BackSide }));
     const u = grp.userData, skip = new Set();
     for (const r of [u.bar, ...(u.st ? Object.values(u.st) : [])]) if (r) r.traverse(x => skip.add(x));   // health bar + status icons stay un-outlined
@@ -1654,6 +1679,7 @@ export class View {
         m.hitT = 0.13; (this.dying || (this.dying = [])).push({ group: m.group, m, t: 0 });
       }
     }
+    else if (type === 'akyatLand') { this.puff(d.x, d.y, 0.3, 0xd5d8de, 1, 0.5, 0.7); this.burst(d.x, d.y, 0.3, 0xbfb6a4, 6, 1.6, 0.8); this.shake = Math.max(this.shake, 0.12); }
     else if (type === 'splash') {
       if (d.kind === 'soda') { this.gridSplash(d, [0x7df0d8, 0x2fb6a6, 0xb8fff2], [0xffffff, 0xcffff6], [0x7df0d8, 0xffffff, 0xb8fff2, 0x2fb6a6], 1.3); this.burst(d.x, d.y, 0.45, 0x7df0d8, 8, 2.6, 1.1); this.burst(d.x, d.y, 0.5, 0xffffff, 5, 2, 0.9); }
       else { this.ringFx(d.x, d.y, d.r, 0x7df0d8); this.burst(d.x, d.y, 0.45, 0x7df0d8, 10, 2.6, 1.2); this.burst(d.x, d.y, 0.5, 0xffffff, 5, 2, 0.9); }
@@ -1864,28 +1890,86 @@ export class View {
     this.part(sp, this.box, 0xe6c84a, 0.07, 0.15, 0.07, 0.2, 0, 0.04, false);   // handle
     return g;
   }
-  // ---------- Robber Tornado (raid): a big dust twister with robbers whirling around inside it ----------
+  // ---------- Robber Tornado (raid): a funnel of PIXELATED WIND (white wind streaks with tapering pixel tails, a dark core, flying debris,
+  // a dust ring on the floor and a storm cap) with real chibi robbers (the same models as the ones in the shop) tumbling around inside ----------
   makeRobTornado() {
-    const g = this.makeTornado(); g.scale.setScalar(1.45); g.userData.rob = [];
-    const outfit = [0x2b2b3a, 0x3a2a2a, 0x2a3a3a];
+    const g = new THREE.Group(), u = g.userData, H = 2.7, rnd = Math.random, it = [];
+    const WH = [0xffffff, 0xffffff, 0xeef7fb, 0xd9eaf2], TAIL = [0xb7ccd8, 0x9fb7c6], DUST = [0xe9ddc0, 0xc9b48a, 0xd8c7a0], DARK = [0x6c7983, 0x56616b, 0x3a3a46, 0x8a6a3a], CLOUD = [0xcfd6dc, 0xb9c3cb, 0x9aa6b0, 0xe3e8ec];
+    for (let s = 0; s < 40; s++) {                       // wind streaks: a bright head pixel and a tapering tail of pixels
+      const b = { t: 0, ph: rnd() * 6.283, w: 3.2 + rnd() * 2.8, rise: 0.2 + rnd() * 0.22, h0: rnd(), rr: 0.9 + rnd() * 0.3, sz: 0.08 + rnd() * 0.05, tl: 8, dust: s % 5 === 0 };
+      for (let j = 0; j < 8; j++) it.push({ ...b, j, col: j > 4 ? TAIL[j % 2] : b.dust ? DUST[j % 3] : WH[(s + j) % 4] });
+    }
+    for (let s = 0; s < 10; s++) {                       // dark core of the funnel: big slow pixels
+      const b = { t: 1, ph: rnd() * 6.283, w: 2.0 + rnd() * 1.6, rise: 0.12 + rnd() * 0.1, h0: rnd(), rr: 0.45, sz: 0.17, tl: 3 };
+      for (let j = 0; j < 3; j++) it.push({ ...b, j, col: DARK[(s + j) % 2] });
+    }
+    for (let i = 0; i < 80; i++) it.push({ t: 2, ph: rnd() * 6.283, w: 2.5 + rnd() * 3, rise: 0.25 + rnd() * 0.3, h0: rnd(), off: rnd() * 0.35, sz: 0.05 + rnd() * 0.06, col: i % 3 ? DUST[i % 3] : DARK[2 + (i % 2)] });   // flying debris
+    for (let i = 0; i < 44; i++) it.push({ t: 3, ph: rnd() * 6.283, w: 3.5 + rnd() * 2.5, r: 0.5 + rnd() * 0.75, sz: 0.09, col: i % 2 ? DUST[i % 3] : 0xffffff });   // dust ring on the floor
+    for (let i = 0; i < 16; i++) it.push({ t: 4, ph: rnd() * 6.283, r: 0.4 + rnd() * 0.8, sz: 0.26 + rnd() * 0.14, col: CLOUD[i % 4] });   // storm cap
+    if (!this._pwMat) this._pwMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const wind = new THREE.InstancedMesh(this.box, this._pwMat, it.length), c = new THREE.Color();
+    wind.frustumCulled = false; wind.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    it.forEach((o, i) => wind.setColorAt(i, c.setHex(o.col)));
+    g.add(wind);
+    u.wind = wind; u.items = it; u.H = H; u.dummy = new THREE.Object3D(); u.lx = 0; u.lz = 0; u.rob = [];
+    // robbers: real chibi models, tiny, flung around inside the funnel
+    const kinds = ['sneak', 'runner', 'jacket', 'vest', 'bruiser', 'bat', 'snatcher', 'tambay', 'molotov'];
     for (let i = 0; i < 9; i++) {
-      const r = new THREE.Group();
-      this.part(r, this.box, outfit[i % 3], 0.2, 0.26, 0.14, 0, 0.13, 0, false);       // body
-      this.part(r, this.box, 0xf1c9a0, 0.15, 0.15, 0.14, 0, 0.34, 0, false);          // head
-      this.part(r, this.box, 0x15151c, 0.16, 0.05, 0.15, 0, 0.35, 0, false);          // mask band
-      this.part(r, this.box, 0x8a5a32, 0.12, 0.12, 0.06, 0, 0.1, -0.1, false);        // loot bag
-      g.add(r); g.userData.rob.push(r);
+      const holder = new THREE.Group();
+      let model = null;
+      try { model = makeEnemy(this, { id: -1 - i, type: kinds[i % kinds.length], tier: 0, hp: 1, maxhp: 1, big: 1, boss: false, bk: null, angle: 0 }); } catch (err) { model = null; }
+      if (!model || !model.userData || !model.userData.body) {   // fallback: tiny box robber
+        model = new THREE.Group();
+        this.part(model, this.box, 0x2b2b3a, 0.2, 0.26, 0.14, 0, 0.13, 0, false); this.part(model, this.box, 0xf1c9a0, 0.15, 0.15, 0.14, 0, 0.34, 0, false); this.part(model, this.box, 0x15151c, 0.16, 0.05, 0.15, 0, 0.35, 0, false);
+      }
+      model.position.y = -0.4; holder.add(model); holder.userData.model = model; g.add(holder); u.rob.push(holder);
     }
     return g;
   }
   animRobTornado(g, tn, time) {
-    this.animTornado(g, tn, time);
+    const u = g.userData, H = u.H, Q = 0.05, d = u.dummy, rad = h => 0.16 + 0.95 * Math.pow(h / H, 1.2), TS_SPIN = 2.4, TS_RISE = 2.0;   // TS_*: how much faster the funnel spins / its wind climbs
     const sc = Math.max(0.01, Math.min(1, tn.t / 0.5, (tn.max - tn.t) / 0.4));
-    g.userData.rob.forEach((r, i) => {
-      const a = time * (3 + (i % 3) * 0.8) + i * 0.7, rr = 0.45 + (i % 4) * 0.18;
-      r.position.set(Math.cos(a) * rr, 0.1 + ((time * 0.6 + i * 0.19) % 1) * 1.5, Math.sin(a) * rr);
-      r.rotation.set(time * 5 + i, -a, time * 3 + i * 0.5); r.scale.setScalar(sc);
+    g.scale.setScalar(1.35 * sc);
+    u.lx += (-tn.dx * 0.16 - u.lx) * 0.08; u.lz += (tn.dy * 0.16 - u.lz) * 0.08;      // the top leans into the direction it travels
+    g.rotation.set(u.lz + Math.sin(time * 2.3) * 0.03, 0, u.lx + Math.cos(time * 1.9) * 0.03);
+    const items = u.items;
+    for (let i = 0; i < items.length; i++) {
+      const o = items[i]; let x, y, z, s = o.sz, rx = 0, ry = 0;
+      if (o.t <= 1) {   // wind streak / core: spiral that climbs the funnel; the tail pixels trail behind the head and shrink
+        const h = ((time * o.rise * TS_RISE + o.h0) % 1) * H, r = rad(h) * o.rr, a = o.ph + time * o.w * TS_SPIN - o.j * (o.t ? 0.5 : 0.2);
+        x = Math.cos(a) * r; z = Math.sin(a) * r; y = h - o.j * 0.03;
+        s = o.sz * (1 - o.j / o.tl * 0.6) * Math.min(1, h / 0.25, (H - h) / 0.35);
+      } else if (o.t === 2) {   // debris
+        const h = ((time * o.rise * TS_RISE + o.h0) % 1) * H, r = rad(h) * 1.1 + o.off, a = o.ph + time * o.w * TS_SPIN;
+        x = Math.cos(a) * r; z = Math.sin(a) * r; y = h; rx = time * 9 + i; ry = time * 7 + i; s = o.sz * Math.min(1, h / 0.2, (H - h) / 0.3);
+      } else if (o.t === 3) {   // dust ring on the floor
+        const a = o.ph + time * o.w * TS_SPIN;
+        x = Math.cos(a) * o.r; z = Math.sin(a) * o.r; y = 0.04 + Math.abs(Math.sin(time * 7 + o.ph)) * 0.06;
+      } else {                  // storm cap
+        const a = o.ph + time * 2.4;
+        x = Math.cos(a) * o.r; z = Math.sin(a) * o.r; y = H + 0.05 + Math.sin(time * 2 + o.ph) * 0.1;
+      }
+      d.position.set(Math.round(x / Q) * Q, Math.round(y / Q) * Q, Math.round(z / Q) * Q);   // snapped to a pixel grid: chunky, stepped motion
+      d.rotation.set(rx, ry, 0); d.scale.setScalar(Math.max(0.001, s)); d.updateMatrix(); u.wind.setMatrixAt(i, d.matrix);
+    }
+    u.wind.instanceMatrix.needsUpdate = true;
+    u.rob.forEach((r, i) => {   // the robbers are sucked up the funnel, spinning and flailing
+      const h = 0.25 + ((time * 0.32 + i / u.rob.length) % 1) * (H - 0.6), rr = rad(h) * 0.8 + 0.12, a = time * (5.4 + (i % 3) * 0.7) + i * 0.8;
+      r.position.set(Math.cos(a) * rr, h, Math.sin(a) * rr);
+      r.rotation.set(Math.sin(time * 6 + i) * 0.6, -a + Math.PI / 2, time * 7 + i);
+      r.scale.setScalar(0.5);
+      const mu = r.userData.model.userData;
+      if (mu.legs && mu.legs[0]) { mu.legs[0].rotation.x = Math.sin(time * 13 + i) * 1.2; mu.legs[1].rotation.x = -Math.sin(time * 13 + i) * 1.2; }
+      if (mu.arms && mu.arms[0]) { mu.arms[0].rotation.x = -2.2 + Math.sin(time * 11 + i) * 0.5; mu.arms[1].rotation.x = -2.2 - Math.sin(time * 11 + i) * 0.5; }
     });
+    // particles that leave the funnel: pixel specks flung off along the spin, and dust kicked up at the foot
+    for (let pk = 0; pk < 2; pk++) if (sc > 0.3 && Math.random() < 0.85) {
+      const a = Math.random() * 6.283, h = 0.3 + Math.random() * H * 0.9, r = rad(h) * 1.3 * g.scale.x, sz = 0.05 + Math.random() * 0.05, sp = 5 + Math.random() * 3.5;
+      const pal = [0xffffff, 0xffffff, 0xdcebf2, 0xe9ddc0, 0xc9b48a, 0x56616b], m = new THREE.Mesh(this.box, this.basic(pal[Math.floor(Math.random() * pal.length)]));
+      m.castShadow = false; m.scale.setScalar(sz); m.position.set(g.position.x + Math.cos(a) * r, h * g.scale.x, g.position.z + Math.sin(a) * r); this.scene.add(m);
+      this.fx.push({ m, vx: -Math.sin(a) * sp + Math.cos(a) * 1.2, vy: 0.3 + Math.random() * 1.2, vz: Math.cos(a) * sp + Math.sin(a) * 1.2, life: 0.6 + Math.random() * 0.5, t: 0, s: sz, g: 1.5 });
+    }
+    for (let pf = 0; pf < 2; pf++) if (Math.random() < 0.5) this.puff(tn.x + (Math.random() - 0.5) * 1.4, tn.y + (Math.random() - 0.5) * 1.4, 0.08, Math.random() < 0.5 ? 0xe9ddc0 : 0xc9b48a, 0.9, 0.5, 0.5);
   }
   // ---------- Riding in Tandem: dust tornado ----------
   makeTornado() {
@@ -1896,14 +1980,14 @@ export class View {
       this.part(w, this.box, cols[i % 3], r * 2, 0.1, 0.1, 0, 0, r, false); this.part(w, this.box, cols[(i + 1) % 3], 0.1, 0.1, r * 1.4, -r, 0, 0, false); this.part(w, this.box, cols[(i + 2) % 3], r * 1.4, 0.1, 0.1, 0, 0, -r, false);
       w.position.y = 0.1 + i * 0.22; g.add(w); g.userData.discs.push(w);
     }
-    for (let i = 0; i < 8; i++) { const m = this.part(g, this.box, i % 2 ? 0x8a6a3a : 0xe9ddc0, 0.09, 0.09, 0.09, 0, 0, 0, false); g.userData.bits.push(m); }
+    for (let i = 0; i < 24; i++) { const m = this.part(g, this.box, i % 3 === 0 ? 0x8a6a3a : i % 3 === 1 ? 0xe9ddc0 : 0xc9b48a, 0.09, 0.09, 0.09, 0, 0, 0, false); g.userData.bits.push(m); }
     return g;
   }
   animTornado(g, tn, time) {
     const sc = Math.max(0.01, Math.min(1, tn.t / 0.5, (tn.max - tn.t) / 0.4)), u = g.userData;
-    u.discs.forEach((w, i) => { w.rotation.y = time * (5 + i * 0.7) * (i % 2 ? -1 : 1); w.position.x = Math.sin(time * 3 + i) * 0.08 * (i + 1) * 0.4; w.scale.setScalar(sc); });
-    u.bits.forEach((m, i) => { const a = time * (6 + (i % 3)) + i * 0.8, rr = 0.5 + ((i * 0.37 + time * 0.3) % 1) * 0.7; m.position.set(Math.cos(a) * rr, 0.2 + ((time * 0.8 + i * 0.13) % 1) * 1.4, Math.sin(a) * rr); m.rotation.set(time * 4 + i, a, 0); m.scale.setScalar(0.09 * sc); });
-    if (Math.random() < 0.5) this.puff(tn.x + (Math.random() - 0.5), tn.y + (Math.random() - 0.5), 0.1, 0xc9b48a, 0.9, 0.5, 0.6);
+    u.discs.forEach((w, i) => { w.rotation.y = time * (11 + i * 1.5) * (i % 2 ? -1 : 1); w.position.x = Math.sin(time * 3 + i) * 0.08 * (i + 1) * 0.4; w.scale.setScalar(sc); });
+    u.bits.forEach((m, i) => { const a = time * (13 + (i % 3) * 1.5) + i * 0.8, rr = 0.5 + ((i * 0.37 + time * 0.6) % 1) * 0.7; m.position.set(Math.cos(a) * rr, 0.2 + ((time * 1.7 + i * 0.13) % 1) * 1.4, Math.sin(a) * rr); m.rotation.set(time * 8 + i, a, 0); m.scale.setScalar(0.09 * sc); });
+    for (let pf = 0; pf < 2; pf++) if (Math.random() < 0.6) this.puff(tn.x + (Math.random() - 0.5), tn.y + (Math.random() - 0.5), 0.1, pf ? 0xe9ddc0 : 0xc9b48a, 0.9, 0.5, 0.6);
   }
 
   // ---------- per frame ----------
@@ -1968,9 +2052,12 @@ export class View {
     sync(g.traps, t => this.at(makeItem(this, t), t), (t, m) => { const s = 0.7 + 0.3 * Math.min(1, t.uses / 12); m.group.scale.setScalar(s); });
     // customers and burglars are drawn at 12 frames per second (stop-motion look): their pose, position and effects refresh 12x a second, with the real time that passed in between
     const T12 = Math.floor(time * 12), at12 = (o, m, fn) => { m.acc12 = (m.acc12 || 0) + dt; if (m.tick12 === T12) return; m.tick12 = T12; const d = m.acc12; m.acc12 = 0; fn(T12 / 12, d); };
-    sync(g.enemies, e => makeEnemy(this, e), (e, m) => at12(e, m, (t, d) => this.updEnemy(e, m, t, d)));
-    sync(g.customers, c => makeCustomer(this, c), (c, m) => at12(c, m, (t, d) => this.updCustomer(c, m, t, d)));
+    // movement is smooth (every frame); only the pose animation (leg swing, bob, flashes, effects) steps at 12 fps
+    sync(g.enemies, e => makeEnemy(this, e), (e, m) => { this.glide(e, m, dt, true); at12(e, m, (t, d) => this.updEnemy(e, m, t, d)); });
+    this.floodFx.update(g, dt, time, OX, OZ);   // Flood Control raid: water, splashes, current
+    sync(g.customers, c => makeCustomer(this, c), (c, m) => { this.glide(c, m, dt, false); at12(c, m, (t, d) => this.updCustomer(c, m, t, d)); });
     sync(g.walkers || [], w => makeCustomer(this, w), (w, m) => {
+      this.glide(w, m, dt, false);
       at12(w, m, (t, d) => this.updCustomer(w, m, t, d));
       if (!m.fade) { m.fade = []; m.group.traverse(o => { if (o.isMesh && o.material && !Array.isArray(o.material)) { o.material = o.material.clone(); o.material.transparent = true; m.fade.push(o.material); } }); }
       for (const mt of m.fade) mt.opacity = w.a;
@@ -2098,8 +2185,13 @@ export class View {
     this.amb.color.setRGB(lerp(1, 0.62), lerp(1, 0.68), 1); this.amb.intensity = lerp(0.78, 0.8);
     this.sun.color.setRGB(lerp(1, 0.66), lerp(0.95, 0.74), lerp(0.87, 1)); this.sun.intensity = lerp(1.4, 0.95);
     this.quadMat.uniforms.tint.value.set(lerp(1, 0.8), lerp(1, 0.86), lerp(1, 1.08));
+    { const sp = this.spot, on = Math.max(0, Math.min(1, (k - 0.35) / 0.65));   // fades in as the evening turns into night
+      const cx = wx((COLS - 1) / 2), cz = wz((ROWS - 1) / 2), R = Math.max(COLS, ROWS) * 0.62 + 1.5, H = 16;
+      sp.intensity = on * 2.4;   // stays in the scene at intensity 0 by day: toggling visibility would recompile every shader
+      sp.angle = Math.atan(R / H); sp.penumbra = 0.55;
+      const sx = Math.sin(time * 0.7) * 0.9, sz = Math.cos(time * 0.53) * 0.7;      // slow sway
+      sp.position.set(cx + sx * 0.5, H, cz + sz * 0.5); sp.target.position.set(cx + sx, 0, cz + sz); sp.target.updateMatrixWorld(); }
     this.renderer.setClearColor(this.sky.setRGB(0, 0, 0));   // black outside the store, day and night
-    if (this.clerk) this.clerk.position.y = 0.9 + Math.abs(Math.sin(time * 2.2)) * 0.03;
 
     if (this.sched && this.sched.length) for (let i = this.sched.length - 1; i >= 0; i--) {   // delayed effects (grid ripples)
       const q = this.sched[i]; q.t -= dt; if (q.t <= 0) { this.sched.splice(i, 1); q.fn(); }
@@ -2167,9 +2259,12 @@ export class View {
     this.shake = Math.max(0, this.shake - dt);
     const sh = this.shake * this.shake * 0.9;
     const offX = (this.ext.right - this.ext.left) / 2, offZ = (this.ext.bottom - this.ext.top) / 2;   // fixed camera, aimed at the middle of the whole shop
-    this.camera.position.set(offX + this.camDir.x * 30 + (Math.random() - 0.5) * sh, 0.2 + this.camDir.y * 30 + (Math.random() - 0.5) * sh, offZ + this.camDir.z * 30);
-    this.camera.lookAt(offX, 0.2, offZ);
-    this.stepView(dt);
+    if (this.cine) this.cineStep(dt, sh);   // title screen: a director flies the camera (orbit, top-down, follow shots...)
+    else {
+      this.camera.position.set(offX + this.camDir.x * 30 + (Math.random() - 0.5) * sh, 0.2 + this.camDir.y * 30 + (Math.random() - 0.5) * sh, offZ + this.camDir.z * 30);
+      this.camera.lookAt(offX, 0.2, offZ);
+      this.stepView(dt);
+    }
     this.renoStep(dt);
 
     // two-pass: low-res target, then nearest-neighbour upscale
@@ -2316,36 +2411,45 @@ export class View {
     else if (t.type === 'fan') animFan(this, grp, t, m, performance.now() / 1000, dt);
   }
 
+  // position and facing of a customer / burglar, updated EVERY frame so they glide smoothly (the pose animation steps at 12 fps in updCustomer / updEnemy)
+  glide(o, m, dt, enemy) {
+    const grp = m.group, u = grp.userData;
+    grp.position.x = wx(o.x); grp.position.z = wz(o.y);
+    if (enemy) grp.position.y = (o.air || 0) * 0.9 + (o.fall || 0) + (o.lift || 0);   // riders jumping off the bike / the Door Robber dropping from the sky
+    if (u.reproject) u.reproject();   // Akyat Bahay: rope + cape stay attached to the model between the 12 fps physics steps
+    if (!u.body) return;
+    if (enemy && o.spin) u.body.rotation.y = o.angle;   // the tandem's rotate attack: no smoothing, it whirls
+    else u.body.rotation.y += Math.atan2(Math.sin(o.angle - u.body.rotation.y), Math.cos(o.angle - u.body.rotation.y)) * Math.min(1, dt * (enemy && o.bk === 'motoduo' ? 7 : 10));
+    // forward lean (dash, shoving, browsing...) eases in and out every frame; the shaking on top of it (m.lo) still steps at 12 fps
+    if (m.lc === undefined) m.lc = m.lb || 0; else m.lc += ((m.lb || 0) - m.lc) * Math.min(1, dt * 14);
+    u.body.rotation.x = m.lc + (m.lo || 0);
+  }
   updCustomer(c, m, time, dt) {
     const grp = m.group, u = grp.userData;
-    grp.position.set(wx(c.x), 0, wz(c.y));
-    u.body.rotation.y += Math.atan2(Math.sin(c.angle - u.body.rotation.y), Math.cos(c.angle - u.body.rotation.y)) * Math.min(1, dt * 10);
     const moving = c.state === 'walk' || c.state === 'enter' || c.state === 'exit';
     const ph = time * 11 + c.id;
     u.legs[0].rotation.x = moving ? Math.sin(ph) * 0.5 : 0; u.legs[1].rotation.x = moving ? -Math.sin(ph) * 0.5 : 0;
     u.body.position.y = moving ? Math.abs(Math.sin(ph)) * 0.05 : (c.state === 'browse' ? Math.abs(Math.sin(time * 4 + c.id)) * 0.02 : 0);
-    u.body.rotation.x = c.state === 'browse' ? 0.12 : 0;   // lean in to look at the goods
+    m.lb = c.state === 'browse' ? 0.12 : 0; m.lo = 0;   // lean in to look at the goods (eased in glide)
     const has = c.bags.length > 0; u.bag.visible = has;
     if (has) u.bag.material = this.toon(c.bags[c.bags.length - 1]);
   }
 
   updEnemy(e, m, time, dt) {
     const grp = m.group, u = grp.userData;
-    grp.position.set(wx(e.x), 0, wz(e.y));
     if (e.tier && m.tierScale !== e.tier) { m.tierScale = e.tier; grp.scale.setScalar(1 + Math.min(0.3, 0.07 * e.tier)); }   // every 10 days the burglars look bigger
-    if (e.spin) u.body.rotation.y = e.angle;   // the tandem's rotate attack: no smoothing, it whirls
-    else u.body.rotation.y += (Math.atan2(Math.sin(e.angle - u.body.rotation.y), Math.cos(e.angle - u.body.rotation.y))) * Math.min(1, dt * (e.bk === 'motoduo' ? 7 : 10));
+    if (u.tick) u.tick(e, m, time, dt);   // Akyat Bahay: rope + cloth physics
     const stunned = e.stun > 0;
-    const sw = stunned ? 0 : Math.sin(time * 9 * (0.5 + e.speed * 0.5) + e.id) * 0.5;
+    const sw = stunned ? 0 : Math.sin(time * 9 * (e.flooded ? 1.7 : 1) * (0.5 + e.speed * 0.5) + e.id) * 0.5;
     u.legs[0].rotation.x = sw; u.legs[1].rotation.x = -sw;
-    u.body.position.y = stunned ? 0 : Math.abs(Math.sin(time * 9 * (0.5 + e.speed * 0.5) + e.id)) * 0.05;
+    if (u.rappel) u.rappel(e, time, sw);   // hanging on the rope
+    u.body.position.y = stunned ? 0 : Math.abs(Math.sin(time * 9 * (e.flooded ? 1.7 : 1) * (0.5 + e.speed * 0.5) + e.id)) * 0.05;
     u.body.rotation.z = stunned ? Math.sin(time * 20) * 0.35 : 0;
-    u.body.rotation.x = e.pushing ? 0.35 + Math.sin(time * 26) * 0.12 : e.dash ? 0.55 : e.wind > 0 && e.pending && e.pending.kind === 'dash' ? -0.35 : 0;
+    let lb = e.pushing ? 0.35 : e.dash ? 0.55 : e.wind > 0 && e.pending && e.pending.kind === 'dash' ? -0.35 : e.flooded ? 0.2 : 0, lo = e.pushing ? Math.sin(time * 26) * 0.12 : 0;   // lean (eased every frame in glide) + shake (12 fps)
     if (e.wind > 0) u.body.rotation.z = Math.sin(time * 42) * 0.14;
     u.hold.visible = e.wind > 0 && !!e.pending && (e.pending.kind === 'bomb' || e.pending.kind === 'barrage');
     if (u.hold.visible) { u.hold.position.y = (1.1 + (0.55 - e.wind) * 0.3) * u.big; u.hold.children[1].visible = Math.floor(time * 30) % 2 === 0; }
-    grp.position.y = (e.air || 0) * 0.9 + (e.fall || 0);                    // riders jumping off the motorbike / the Door Robber dropping from the sky
-    if (e.fall > 0 && Math.random() < dt * 45) this.puff(e.x, e.y, e.fall + 0.9, 0xd5d8de, 1, 0.1, 0.45);
+    if (e.fall > 0 && e.bk !== 'akyat' && Math.random() < dt * 45) this.puff(e.x, e.y, e.fall + 0.9, 0xd5d8de, 1, 0.1, 0.45);
     if (u.bottle) { const up = e.wind > 0 && e.pending && (e.pending.kind === 'molo' || e.pending.kind === 'raidfire'); u.bottle.position.set(up ? 0.1 : 0.2, up ? 0.95 + Math.sin(time * 30) * 0.02 : 0.3, up ? 0 : 0.05); }   // bottle held up while winding up
     if (u.batPivot) {                                                        // bat raised while winding up, then swung
       const smashing = e.wind > 0 && e.pending && e.pending.kind === 'smash', sw2 = e.swing > 0 ? e.swing / 0.3 : 0;
@@ -2357,7 +2461,7 @@ export class View {
       u.legs[0].rotation.x = u.legs[1].rotation.x = 0;
       u.body.position.y = ride ? Math.abs(Math.sin(time * 40)) * 0.015 : e.rev ? Math.abs(Math.sin(time * 70)) * 0.03 : 0;
       if (e.rev) for (const w of u.wheels) w.rotation.x -= dt * 45;   // engine charging: the bike shakes, the back wheel screams
-      u.body.rotation.x = crash ? -0.45 + Math.sin(time * 50) * 0.03 : ride ? -0.06 : 0;
+      lb = crash ? -0.45 : ride ? -0.06 : 0; lo = crash ? Math.sin(time * 50) * 0.03 : 0;
       u.body.rotation.z = crash ? Math.sin(time * 30) * 0.12 : e.rev ? Math.sin(time * 65) * 0.05 : 0;
       if ((m.dust = (m.dust || 0) - dt) <= 0) { m.dust = ride ? 0.05 : 0.12; if (e.rev) { m.dust = 0.035; this.puff(e.x - Math.sin(e.angle) * 0.5, e.y - Math.cos(e.angle) * 0.5, 0.3, Math.random() < 0.5 ? 0x4a4a52 : 0x8a8a92, 1.0, 1.1, 1.0); } else if (ride) {
         this.puff(e.x, e.y, 0.22, 0xb9b3a4, 0.45, 0.4, 0.4);
@@ -2386,7 +2490,8 @@ export class View {
       u.door.position.y = 0.02 + m.dl * 0.55; u.door.position.z = 0.34 - m.dl * 0.18; u.door.rotation.x = -m.dl * 1.1;
       if (e.shield > 0 && e.shieldMax) { const k = e.shield / e.shieldMax; u.door.rotation.z = k < 0.35 ? Math.sin(time * 30) * 0.03 : 0; }
     }
-    if (e.bk === 'gunslinger' && e.wind > 0 && e.pending && e.pending.kind === 'summon') u.body.rotation.x = -0.3 + Math.sin(time * 30) * 0.05;   // rears back to call his gunners
+    if (e.bk === 'gunslinger' && e.wind > 0 && e.pending && e.pending.kind === 'summon') { lb = -0.3; lo = Math.sin(time * 30) * 0.05; }   // rears back to call his gunners
+    m.lb = lb; m.lo = lo;
     m.fl = (m.fl || 0) - dt;
     if (e.burn > 0 && m.fl <= 0) { m.fl = 0.05; this.flame(e.x, e.y, (0.25 + Math.random() * 0.55) * u.big); }       // on fire!
     if (e.soak > 0 && (m.sk = (m.sk || 0) - dt) <= 0) { m.sk = 0.07; this.trailDrop(wx(e.x), (0.25 + Math.random() * 0.6) * u.big, wz(e.y), COLA_PAL, -0.5, 0.7); }   // soaked in cola: fizz rising off them
