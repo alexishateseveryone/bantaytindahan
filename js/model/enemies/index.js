@@ -12,8 +12,11 @@ import { makeJacket } from './jacket.js';
 import { makeMolotov } from './molotov.js';
 import { makeMoto } from './moto.js';
 import { makeBat } from './bat.js';
+import { makeAkyat } from './akyat.js';
+import { makeSnatcher } from './snatcher.js';
+import { makeTambay } from './tambay.js';
 
-const BUILDERS = { sneak: makeSneak, runner: makeRunner, vest: makeVest, bruiser: makeBruiser, jacket: makeJacket, molotov: makeMolotov, moto: makeMoto, bat: makeBat,
+const BUILDERS = { sneak: makeSneak, runner: makeRunner, vest: makeVest, bruiser: makeBruiser, jacket: makeJacket, molotov: makeMolotov, moto: makeMoto, bat: makeBat, akyat: makeAkyat, snatcher: makeSnatcher, tambay: makeTambay,
   // bosses (one every 10th day, in the last wave)
   bombexpert: makeBombExpert, gunslinger: makeGunslinger, motoduo: makeMotoDuo, doorrobber: makeDoorRobber, gunner: makeGunner };
 export function makeEnemy(v, e) { return BUILDERS[e.type](v, e); }

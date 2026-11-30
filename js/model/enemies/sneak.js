@@ -1,8 +1,9 @@
-// Sneak: striped shirt + loot bag. The basic burglar.
-import { buildHumanoid, lootBag } from './humanoid.js';
+// Sneak: striped shirt, black beanie + loot bag. The basic burglar.
+import { buildHumanoid, lootBag, stripes } from './humanoid.js';
 export function makeSneak(v, e) {
   return buildHumanoid(v, e, {
     shirt: 0x2b2b3a,
-    torso: b => { for (let i = 0; i < 3; i++) v.part(b, v.box, 0xffffff, 0.35, 0.05, 0.23, 0, 0.3 + i * 0.1, 0, false); lootBag(v, b); },
+    hair: { style: 1, color: 0x2a1d12 }, hat: { type: 1, color: 0x15151c },
+    torso: b => { stripes(v, b, 0xffffff, [0.22, 0.29, 0.36]); lootBag(v, b); },
   });
 }
